@@ -1,0 +1,43 @@
+[package]
+name = "harness-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Harness platform server: accounts, chat, runs, agents"
+
+[[bin]]
+name = "harness"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+argon2 = "0.5"
+async-stream = "0.3"
+axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+eventsource-stream = "0.2"
+futures = "0.3"
+harness-provisioner = { path = "../harness-provisioner" }
+hex = "0.4"
+jsonwebtoken = "9"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "derive", "uuid", "chrono", "json"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+tower-http = { version = "0.6", features = ["trace", "fs", "set-header"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
+instant-acme = { version = "0.7", default-features = false, features = ["ring", "hyper-rustls"] }
+ipnet = "2"
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+x509-parser = "0.16"

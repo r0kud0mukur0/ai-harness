@@ -1,0 +1,11 @@
+# /etc/sandboxd/config.toml (baked into the Harness sandbox template)
+control = "10.88.0.1:7443"
+ca_cert = "/etc/sandboxd/ca.pem"
+state_dir = "/var/lib/sandboxd"
+workspace = "/workspace"
+agent_user = "agent"
+
+[env]
+# Set once the egress proxy on 10.88.0.1:3128 exists:
+# http_proxy = "http://10.88.0.1:3128"
+# https_proxy = "http://10.88.0.1:3128"

@@ -1,0 +1,463 @@
+import { request } from './api.js';
+import { toast, modelLabel } from './ui.js';
+import { MessageView } from './messages.js';
+import { RunController } from './runs.js';
+
+const PENDING_USER = 'pending-user';
+const PENDING_ASSISTANT = 'pending-assistant';
+
+export class Chat {
+  constructor(callbacks = {}) {
+    this.callbacks = callbacks;
+    this.messagesEl = document.getElementById('messages');
+    this.listEl = document.getElementById('message-list');
+    this.emptyEl = document.getElementById('empty-state');
+    this.jumpEl = document.getElementById('jump-latest');
+    this.formEl = document.getElementById('composer');
+    this.inputEl = document.getElementById('composer-input');
+    this.modelEl = document.getElementById('model-select');
+    this.sendEl = document.getElementById('send-btn');
+    this.stopEl = document.getElementById('stop-btn');
+    this.titleEl = document.getElementById('chat-title');
+
+    this.models = [];
+    this.defaultModel = '';
+    this.model = '';
+    this.conversationId = null;
+    this.conversation = null;
+    this.messages = [];
+    this.streaming = false;
+    this.runId = null;
+    this.assistantId = null;
+    this.lastEventId = null;
+    this.runEnded = true;
+    this.queued = false;
+    this.resumeFromStart = true;
+    this.eventsSeen = false;
+    this.abort = null;
+    this.streamToken = 0;
+    this.thinkingStartedAt = 0;
+    this.thinkingTimer = 0;
+    this.reloadTimer = 0;
+    this.frame = 0;
+    this.stick = true;
+    this.editingId = null;
+    this.lastSend = null;
+    this.toolActivities = new Map();
+    this.sources = new Map();
+    this.thinkingSeconds = new Map();
+
+    this.view = new MessageView(this);
+    this.runs = new RunController(this);
+    this.bind();
+  }
+
+  bind() {
+    this.formEl.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.send();
+    });
+    this.inputEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        this.send();
+      }
+    });
+    this.inputEl.addEventListener('input', () => this.autoGrow());
+    this.modelEl.addEventListener('change', () => {
+      this.model = this.modelEl.value;
+      if (this.conversationId) {
+        request(`/v1/conversations/${this.conversationId}`, { method: 'PATCH', body: { model: this.model } })
+          .then((updated) => {
+            if (updated && updated.conversation) {
+              this.conversation = updated.conversation;
+              this.callbacks.onConversation?.(updated.conversation);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+    this.stopEl.addEventListener('click', () => this.stop());
+    this.jumpEl.addEventListener('click', () => {
+      this.stick = true;
+      this.scrollToBottom(true);
+    });
+    this.messagesEl.addEventListener('scroll', () => this.view.onScroll(), { passive: true });
+    this.listEl.addEventListener('click', (event) => this.view.onClick(event));
+  }
+
+  setModels(models, defaultModel = '') {
+    this.models = Array.isArray(models) && models.length ? models : [];
+    this.defaultModel = defaultModel || this.models[0]?.id || '';
+    const current = this.model || this.defaultModel;
+    this.modelEl.replaceChildren();
+    for (const model of this.models) {
+      this.modelEl.append(option(model.id, modelLabel(model.id)));
+    }
+    if (!this.models.length) this.modelEl.append(option('', 'Default model'));
+    this.setModel(current);
+  }
+
+  setModel(id) {
+    const exists = [...this.modelEl.options].some((model) => model.value === id);
+    if (exists) this.modelEl.value = id;
+    else if (this.modelEl.options.length) this.modelEl.selectedIndex = 0;
+    this.model = this.modelEl.value || '';
+  }
+
+  newChat() {
+    this.abortStream();
+    this.conversationId = null;
+    this.conversation = null;
+    this.messages = [];
+    this.editingId = null;
+    this.assistantId = null;
+    this.runId = null;
+    this.lastEventId = null;
+    this.runEnded = true;
+    this.queued = false;
+    this.lastSend = null;
+    this.toolActivities.clear();
+    this.sources.clear();
+    this.thinkingSeconds.clear();
+    this.titleEl.textContent = 'New chat';
+    this.setModel(this.defaultModel);
+    this.renderMessages();
+    this.callbacks.onActive?.(null);
+    this.inputEl.focus();
+  }
+
+  async openConversation(id) {
+    this.abortStream();
+    this.editingId = null;
+    this.conversationId = id;
+    this.conversation = null;
+    this.messages = [];
+    this.assistantId = null;
+    this.runId = null;
+    this.lastEventId = null;
+    this.runEnded = true;
+    this.titleEl.textContent = 'Loading…';
+    this.renderMessages();
+    this.callbacks.onActive?.(id);
+    try {
+      await this.loadConversation(id);
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      toast(error.message || "Can't reach Harness");
+      this.newChat();
+    }
+  }
+
+  async loadConversation(id) {
+    const detail = await request(`/v1/conversations/${id}`);
+    if (this.conversationId !== id) return;
+    this.conversation = detail.conversation;
+    this.messages = Array.isArray(detail.messages) ? detail.messages : [];
+    this.editingId = null;
+    this.setModel(detail.conversation.model || this.model);
+    this.titleEl.textContent = detail.conversation.title || 'New chat';
+    this.renderMessages();
+    this.scrollToBottom(true);
+    this.callbacks.onConversation?.(detail.conversation);
+    this.callbacks.onActive?.(id);
+    if (detail.active_run_id) {
+      const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant');
+      this.assistantId = lastAssistant ? lastAssistant.id : null;
+      this.runId = detail.active_run_id;
+      this.lastEventId = null;
+      this.runEnded = false;
+      this.streaming = true;
+      this.resumeFromStart = true;
+      this.setStreamingUI();
+      const token = ++this.streamToken;
+      this.followRun(detail.active_run_id, '0', token);
+    }
+  }
+
+  async send() {
+    const text = this.inputEl.value.trim();
+    if (!text || this.streaming) return;
+
+    if (!this.conversationId) {
+      try {
+        const conversation = await request('/v1/conversations', { method: 'POST', body: { model: this.model } });
+        this.conversation = conversation;
+        this.conversationId = conversation.id;
+        this.titleEl.textContent = conversation.title || 'New chat';
+        this.callbacks.onConversation?.(conversation);
+        this.callbacks.onActive?.(conversation.id);
+      } catch (error) {
+        toast(error.message || "Can't reach Harness");
+        return;
+      }
+    }
+
+    this.inputEl.value = '';
+    this.autoGrow();
+    const idem = crypto.randomUUID();
+    this.lastSend = { conversationId: this.conversationId, content: text, model: this.model, idem };
+    this.messages.push({
+      id: PENDING_USER, conversation_id: this.conversationId, role: 'user',
+      content: text, status: 'done', sibling_ids: [],
+    });
+    this.messages.push({
+      id: PENDING_ASSISTANT, conversation_id: this.conversationId, role: 'assistant',
+      content: '', thinking: '', model: this.model, status: 'streaming', sibling_ids: [],
+    });
+    this.editingId = null;
+    this.assistantId = PENDING_ASSISTANT;
+    this.beginStreaming();
+    this.renderMessages();
+    this.scrollToBottom(true);
+    await this.runPost('send', null, text, idem);
+  }
+
+  async regenerate(message) {
+    if (this.streaming || !message || message.role !== 'assistant') return;
+    const index = this.messages.findIndex((m) => m.id === message.id);
+    if (index < 0) return;
+    const target = message.id;
+    this.messages.splice(index);
+    this.messages.push({
+      id: PENDING_ASSISTANT, conversation_id: this.conversationId, role: 'assistant',
+      content: '', thinking: '', model: this.model, status: 'streaming', sibling_ids: [],
+    });
+    this.assistantId = PENDING_ASSISTANT;
+    this.beginStreaming();
+    this.renderMessages();
+    this.scrollToBottom(true);
+    await this.runPost('regenerate', target, null, crypto.randomUUID());
+  }
+
+  async edit(message, content) {
+    const text = String(content || '').trim();
+    if (this.streaming || !message || message.role !== 'user' || !text) return;
+    const index = this.messages.findIndex((m) => m.id === message.id);
+    if (index < 0) return;
+    const target = message.id;
+    const parent = message.parent_id || null;
+    this.messages.splice(index);
+    this.messages.push({
+      id: PENDING_USER, conversation_id: this.conversationId, role: 'user',
+      parent_id: parent, content: text, status: 'done', sibling_ids: [],
+    });
+    this.messages.push({
+      id: PENDING_ASSISTANT, conversation_id: this.conversationId, role: 'assistant',
+      content: '', thinking: '', model: this.model, status: 'streaming', sibling_ids: [],
+    });
+    this.editingId = null;
+    this.assistantId = PENDING_ASSISTANT;
+    this.beginStreaming();
+    this.renderMessages();
+    this.scrollToBottom(true);
+    await this.runPost('edit', target, text, crypto.randomUUID());
+  }
+
+  async switchSibling(message, offset) {
+    if (this.streaming || !message || !Array.isArray(message.sibling_ids)) return;
+    const index = message.sibling_ids.indexOf(message.id);
+    const target = message.sibling_ids[index + offset];
+    if (!target) return;
+    try {
+      await request(`/v1/conversations/${this.conversationId}`, {
+        method: 'PATCH', body: { select_message: target },
+      });
+      await this.loadConversation(this.conversationId);
+    } catch (error) {
+      toast(error.message || "Can't reach Harness");
+    }
+  }
+
+  retry(message) {
+    if (this.streaming) return;
+    if (!message || !message.id || message.id.startsWith('pending-')) {
+      this.retrySend();
+      return;
+    }
+    if (message.role === 'assistant') this.regenerate(message);
+  }
+
+  async retrySend() {
+    if (this.streaming || !this.lastSend) return;
+    if (this.lastSend.conversationId !== this.conversationId) return;
+    const assistant = this.messages.find((m) => m.id === PENDING_ASSISTANT);
+    if (assistant) {
+      assistant.content = '';
+      assistant.thinking = '';
+      assistant.status = 'streaming';
+    }
+    this.toolActivities.delete(PENDING_ASSISTANT);
+    this.sources.delete(PENDING_ASSISTANT);
+    this.assistantId = PENDING_ASSISTANT;
+    this.beginStreaming();
+    this.renderMessages();
+    this.scrollToBottom(true);
+    await this.runPost('send', null, this.lastSend.content, this.lastSend.idem);
+  }
+
+  async stop() {
+    if (!this.streaming) return;
+    if (this.runId) {
+      try {
+        await request(`/v1/runs/${this.runId}/cancel`, { method: 'POST' });
+      } catch (error) {
+        if (error.status !== 409) toast(error.message || "Can't reach Harness");
+      }
+      window.setTimeout(() => {
+        if (this.streaming) {
+          this.abortStream();
+          const message = this.currentAssistant();
+          if (message) message.status = 'cancelled';
+          this.renderMessages();
+        }
+      }, 5000);
+    } else {
+      this.abortStream();
+      const message = this.currentAssistant();
+      if (message) message.status = 'cancelled';
+      this.renderMessages();
+    }
+  }
+
+  beginStreaming() {
+    this.streaming = true;
+    this.runEnded = false;
+    this.runId = null;
+    this.lastEventId = null;
+    this.queued = false;
+    this.resumeFromStart = true;
+    this.eventsSeen = false;
+    this.thinkingStartedAt = 0;
+    this.stopThinkingTimer();
+    this.setStreamingUI();
+  }
+
+  abortStream() {
+    if (this.abort) {
+      try { this.abort.abort(); } catch { /* already aborted */ }
+      this.abort = null;
+    }
+    this.streamToken++;
+    this.streaming = false;
+    this.queued = false;
+    this.stopThinkingTimer();
+    this.setStreamingUI();
+  }
+
+  runPost(kind, target, content, idem) {
+    return this.runs.post(kind, target, content, idem);
+  }
+
+  followRun(runId, after, token) {
+    return this.runs.follow(runId, after, token);
+  }
+
+  applyEvent(event) {
+    this.runs.apply(event);
+  }
+
+  failCurrent(error) {
+    this.runs.fail(error);
+  }
+
+  finishStreaming() {
+    this.streaming = false;
+    this.queued = false;
+    this.stopThinkingTimer();
+    this.setStreamingUI();
+  }
+
+  reloadSoon(token) {
+    window.clearTimeout(this.reloadTimer);
+    this.reloadTimer = window.setTimeout(() => this.reloadConversation(token), 80);
+  }
+
+  async reloadConversation(token) {
+    if (!this.conversationId) return;
+    try {
+      const detail = await request(`/v1/conversations/${this.conversationId}`);
+      if (token && token !== this.streamToken) return;
+      if (!detail || !detail.conversation || detail.conversation.id !== this.conversationId) return;
+      this.conversation = detail.conversation;
+      this.messages = Array.isArray(detail.messages) ? detail.messages : [];
+      this.setModel(detail.conversation.model || this.model);
+      this.titleEl.textContent = detail.conversation.title || 'New chat';
+      this.renderMessages();
+      if (this.stick) this.scrollToBottom(true);
+      this.callbacks.onConversation?.(detail.conversation);
+      if (detail.active_run_id && !this.streaming) {
+        const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant');
+        this.assistantId = lastAssistant ? lastAssistant.id : null;
+        this.runId = detail.active_run_id;
+        this.lastEventId = null;
+        this.runEnded = false;
+        this.streaming = true;
+        this.resumeFromStart = true;
+        this.setStreamingUI();
+        const next = ++this.streamToken;
+        this.followRun(detail.active_run_id, '0', next);
+      }
+    } catch (error) {
+      if (error && error.name !== 'AbortError') toast(error.message || "Can't reach Harness");
+    }
+  }
+
+  currentAssistant() {
+    if (this.assistantId) {
+      const found = this.messages.find((m) => m.id === this.assistantId);
+      if (found) return found;
+    }
+    return [...this.messages].reverse().find((m) => m.role === 'assistant') || null;
+  }
+
+  startThinkingTimer() {
+    this.stopThinkingTimer();
+    this.thinkingTimer = window.setInterval(() => this.updateStreamingNode(), 500);
+  }
+
+  stopThinkingTimer() {
+    if (this.thinkingTimer) {
+      window.clearInterval(this.thinkingTimer);
+      this.thinkingTimer = 0;
+    }
+  }
+
+  scheduleUpdate() {
+    if (this.frame) return;
+    this.frame = window.requestAnimationFrame(() => {
+      this.frame = 0;
+      this.updateStreamingNode();
+    });
+  }
+
+  setStreamingUI() {
+    this.sendEl.hidden = this.streaming;
+    this.stopEl.hidden = !this.streaming;
+    this.sendEl.disabled = this.streaming;
+    this.callbacks.onStreaming?.(this.streaming);
+  }
+
+  scrollToBottom(force = false) {
+    this.view.scrollToBottom(force);
+  }
+
+  autoGrow() {
+    this.view.autoGrow();
+  }
+
+  renderMessages() {
+    this.view.renderMessages();
+  }
+
+  updateStreamingNode() {
+    this.view.updateStreamingNode();
+  }
+}
+
+function option(value, label) {
+  const el = document.createElement('option');
+  el.value = value;
+  el.textContent = label;
+  return el;
+}

@@ -1,0 +1,571 @@
+//! `harness-cli`: talk to Harness from a terminal.
+//!
+//! Works with any AI Harness server. When the server is behind Cloudflare
+//! Access, the CLI sends a service token with every request; a server reached
+//! directly (e.g. on the local network) ignores it. See `harness-cli help`.
+
+mod client;
+mod store;
+
+use std::io::{IsTerminal, Read, Write};
+
+use anyhow::{Context, bail};
+use clap::{Parser, Subcommand};
+use futures::StreamExt;
+use reqwest::Method;
+use serde_json::{Value, json};
+
+use client::{Client, Event};
+use store::Config;
+
+#[derive(Parser)]
+#[command(name = "harness-cli", version, about = "Chat with your AI Harness server from the terminal")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Sign in (asks for the server and, if needed, a Cloudflare Access service token)
+    Login {
+        /// Server URL, e.g. https://ai.example.com (asked the first time)
+        #[arg(long)]
+        server: Option<String>,
+        #[arg(long)]
+        email: Option<String>,
+        /// Ask for the Cloudflare Access service token again
+        #[arg(long)]
+        service_token: bool,
+        /// Forget the service token (server not behind Cloudflare Access)
+        #[arg(long, conflicts_with = "service_token")]
+        no_service_token: bool,
+    },
+    /// Create an account with an invite code
+    Register {
+        #[arg(long)]
+        invite: String,
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// Sign out on this computer
+    Logout,
+    /// Show the signed-in account and server
+    Whoami,
+    /// Send a message and stream the reply (no message: interactive chat)
+    Chat {
+        /// The message; stdin is appended when piped (`git diff | harness-cli chat review this`)
+        message: Vec<String>,
+        /// Continue the last conversation
+        #[arg(short = 'c', long = "continue")]
+        cont: bool,
+        /// Continue this conversation (id or a unique prefix)
+        #[arg(long = "conv", conflicts_with = "cont")]
+        conv: Option<String>,
+        /// Model id (see `harness-cli models`)
+        #[arg(short, long)]
+        model: Option<String>,
+        /// Print the model's thinking (to stderr)
+        #[arg(short = 't', long)]
+        thinking: bool,
+    },
+    /// List conversations
+    Ls {
+        /// Search titles and messages
+        #[arg(short, long)]
+        query: Option<String>,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Print a conversation
+    Show { id: String },
+    /// Delete a conversation
+    Rm { id: String },
+    /// List models
+    Models,
+    /// Set the default model
+    UseModel { model: String },
+    /// Admin: create an invite code
+    Invite {
+        #[arg(long, default_value = "user")]
+        role: String,
+        #[arg(long)]
+        email: Option<String>,
+        #[arg(long, default_value_t = 7)]
+        days: u32,
+    },
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(e) = run(Cli::parse()).await {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+async fn run(cli: Cli) -> anyhow::Result<()> {
+    let mut cfg = Config::load()?;
+    match cli.cmd {
+        Cmd::Login { server, email, service_token, no_service_token } => login(&mut cfg, server, email, service_token, no_service_token).await,
+        Cmd::Register { invite, server } => register(&mut cfg, invite, server).await,
+        Cmd::Logout => {
+            let c = Client::new(&cfg)?;
+            if c.signed_in() {
+                let _ = c.post("/v1/auth/logout", &json!({})).await;
+            }
+            store::delete_secret(&store::session_key(&cfg.server()));
+            println!("signed out of {}", cfg.server());
+            Ok(())
+        }
+        Cmd::Whoami => {
+            let c = signed_in(&cfg)?;
+            let me = c.get("/v1/me").await?;
+            let u = &me["user"];
+            println!("{} <{}> ({}) on {}", s(&u["name"]), s(&u["email"]), s(&u["role"]), c.base);
+            Ok(())
+        }
+        Cmd::Chat { message, cont, conv, model, thinking } => chat(&mut cfg, message, cont, conv, model, thinking).await,
+        Cmd::Ls { query, limit } => {
+            let c = signed_in(&cfg)?;
+            let mut path = format!("/v1/conversations?limit={limit}");
+            if let Some(q) = query {
+                path.push_str(&format!("&q={}", urlencode(&q)));
+            }
+            for conv in c.get(&path).await?["data"].as_array().cloned().unwrap_or_default() {
+                println!(
+                    "{}  {}  {}{}",
+                    short(s(&conv["id"]).as_str()),
+                    s(&conv["updated_at"]).get(..16).unwrap_or("").replace('T', " "),
+                    if conv["pinned"] == json!(true) { "* " } else { "" },
+                    conv["title"].as_str().unwrap_or("New chat")
+                );
+            }
+            Ok(())
+        }
+        Cmd::Show { id } => {
+            let c = signed_in(&cfg)?;
+            let id = resolve(&c, &id).await?;
+            let d = c.get(&format!("/v1/conversations/{id}")).await?;
+            println!("# {}\n", d["conversation"]["title"].as_str().unwrap_or("New chat"));
+            for m in d["messages"].as_array().cloned().unwrap_or_default() {
+                let who = if m["role"] == "user" { "you".to_string() } else { format!("harness ({})", s(&m["model"])) };
+                println!("── {who}\n{}\n", s(&m["content"]));
+            }
+            Ok(())
+        }
+        Cmd::Rm { id } => {
+            let c = signed_in(&cfg)?;
+            let id = resolve(&c, &id).await?;
+            c.delete(&format!("/v1/conversations/{id}"), None).await?;
+            if cfg.last_conversation.as_deref() == Some(id.as_str()) {
+                cfg.last_conversation = None;
+                cfg.save()?;
+            }
+            println!("deleted {}", short(&id));
+            Ok(())
+        }
+        Cmd::Models => {
+            let c = signed_in(&cfg)?;
+            let list = c.get("/v1/models").await?;
+            let default = cfg.model.clone().unwrap_or_else(|| s(&list["default"]));
+            for m in list["data"].as_array().cloned().unwrap_or_default() {
+                let id = s(&m["id"]);
+                println!("{}{id}", if id == default { "* " } else { "  " });
+            }
+            Ok(())
+        }
+        Cmd::UseModel { model } => {
+            cfg.model = Some(model.clone());
+            cfg.save()?;
+            println!("default model: {model}");
+            Ok(())
+        }
+        Cmd::Invite { role, email, days } => {
+            let c = signed_in(&cfg)?;
+            let r = c.post("/v1/admin/invites", &json!({ "role": role, "email": email, "days": days })).await?;
+            println!("{}", s(&r["code"]));
+            eprintln!("{role} invite, expires {}", s(&r["invite"]["expires_at"]));
+            Ok(())
+        }
+    }
+}
+
+fn s(v: &Value) -> String {
+    v.as_str().map(str::to_string).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() })
+}
+
+fn urlencode(q: &str) -> String {
+    q.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn signed_in(cfg: &Config) -> anyhow::Result<Client> {
+    let c = Client::new(cfg)?;
+    if !c.signed_in() {
+        if cfg.server().is_empty() {
+            bail!("no server yet: run `harness-cli login`");
+        }
+        bail!("not signed in to {}: run `harness-cli login`", cfg.server());
+    }
+    Ok(c)
+}
+
+fn prompt(label: &str, default: Option<&str>) -> anyhow::Result<String> {
+    match default {
+        Some(d) => eprint!("{label} [{d}]: "),
+        None => eprint!("{label}: "),
+    }
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let line = line.trim().to_string();
+    Ok(if line.is_empty() { default.unwrap_or("").to_string() } else { line })
+}
+
+fn device_name() -> String {
+    let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "computer".into());
+    format!("CLI on {host}")
+}
+
+/// Use the --server flag, the saved server, or ask for one.
+fn choose_server(cfg: &mut Config, flag: Option<String>) -> anyhow::Result<()> {
+    let sv = match flag {
+        Some(sv) => sv,
+        None if !cfg.server().is_empty() => return Ok(()),
+        None => prompt("Server URL (e.g. https://ai.example.com)", None)?,
+    };
+    let sv = store::normalize_server(&sv);
+    if sv.is_empty() {
+        bail!("a server URL is required");
+    }
+    cfg.server = Some(sv);
+    Ok(())
+}
+
+/// Ask for the service token when there is none (or when asked to).
+fn setup_service_token(cfg: &mut Config, force: bool, clear: bool) -> anyhow::Result<()> {
+    if clear {
+        cfg.service_token_id = None;
+        store::delete_secret(store::SERVICE_SECRET_KEY);
+        eprintln!("service token removed");
+        return Ok(());
+    }
+    let have = cfg.service_token_id.is_some() && store::get_secret(store::SERVICE_SECRET_KEY).is_some();
+    if have && !force {
+        return Ok(());
+    }
+    eprintln!("Protected by Cloudflare Access? Enter the service token (leave empty if not)");
+    let id = prompt("  Client ID", cfg.service_token_id.as_deref())?;
+    if id.is_empty() {
+        return Ok(());
+    }
+    let secret = rpassword::prompt_password("  Client Secret (hidden): ")?;
+    if secret.trim().is_empty() {
+        bail!("the Client Secret is required with a Client ID");
+    }
+    cfg.service_token_id = Some(id);
+    store::set_secret(store::SERVICE_SECRET_KEY, secret.trim())?;
+    Ok(())
+}
+
+async fn login(cfg: &mut Config, server: Option<String>, email: Option<String>, force: bool, clear: bool) -> anyhow::Result<()> {
+    choose_server(cfg, server)?;
+    setup_service_token(cfg, force, clear)?;
+    cfg.save()?;
+    let email = match email {
+        Some(e) => e,
+        None => prompt("Email", cfg.email.as_deref())?,
+    };
+    let password = rpassword::prompt_password("Password (hidden): ")?;
+    let c = Client::with_token(cfg, None)?;
+    let r = c.post("/v1/auth/login", &json!({ "email": email, "password": password, "device_name": device_name() })).await?;
+    store::set_secret(&store::session_key(&cfg.server()), &s(&r["token"]))?;
+    cfg.email = Some(email);
+    cfg.save()?;
+    println!("signed in as {} on {}", s(&r["user"]["name"]), cfg.server());
+    Ok(())
+}
+
+async fn register(cfg: &mut Config, invite: String, server: Option<String>) -> anyhow::Result<()> {
+    choose_server(cfg, server)?;
+    setup_service_token(cfg, false, false)?;
+    cfg.save()?;
+    let name = prompt("Your name", None)?;
+    let email = prompt("Email", None)?;
+    let password = rpassword::prompt_password("Password, at least 10 characters (hidden): ")?;
+    if rpassword::prompt_password("Again: ")? != password {
+        bail!("the passwords differ");
+    }
+    let c = Client::with_token(cfg, None)?;
+    let r = c
+        .post("/v1/auth/register", &json!({ "invite": invite, "email": email, "name": name, "password": password, "device_name": device_name() }))
+        .await?;
+    store::set_secret(&store::session_key(&cfg.server()), &s(&r["token"]))?;
+    cfg.email = Some(email);
+    cfg.save()?;
+    println!("account created; signed in as {} ({})", s(&r["user"]["name"]), s(&r["user"]["role"]));
+    Ok(())
+}
+
+/// Full conversation id from an id or a unique prefix.
+/// Short id shown by `ls`: the random tail of the UUIDv7 (its head is a timestamp,
+/// so chats made in the same minute would share it).
+fn short(id: &str) -> &str {
+    &id[id.len().saturating_sub(8)..]
+}
+
+async fn resolve(c: &Client, id: &str) -> anyhow::Result<String> {
+    if id.len() == 36 {
+        return Ok(id.to_string());
+    }
+    let all = c.get("/v1/conversations?limit=200").await?;
+    let hits: Vec<String> = all["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["id"].as_str())
+        .filter(|i| i.starts_with(id) || i.ends_with(id))
+        .map(str::to_string)
+        .collect();
+    match hits.len() {
+        1 => Ok(hits[0].clone()),
+        0 => bail!("no conversation matches {id}"),
+        n => bail!("{n} conversations match {id}; give more characters"),
+    }
+}
+
+async fn chat(cfg: &mut Config, words: Vec<String>, cont: bool, conv: Option<String>, model: Option<String>, thinking: bool) -> anyhow::Result<()> {
+    let c = signed_in(cfg)?;
+    let model = model.or_else(|| cfg.model.clone());
+    let mut text = words.join(" ");
+    if !std::io::stdin().is_terminal() {
+        let mut piped = String::new();
+        std::io::stdin().read_to_string(&mut piped)?;
+        if !piped.trim().is_empty() {
+            text = if text.is_empty() { piped } else { format!("{text}\n\n{piped}") };
+        }
+    }
+    let mut conv_id = match (conv, cont) {
+        (Some(id), _) => Some(resolve(&c, &id).await?),
+        (None, true) => Some(cfg.last_conversation.clone().context("no previous conversation to continue")?),
+        _ => None,
+    };
+
+    if !text.trim().is_empty() {
+        let id = send(&c, cfg, conv_id.as_deref(), &text, model.as_deref(), thinking).await?;
+        cfg.last_conversation = Some(id);
+        cfg.save()?;
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        bail!("nothing to send");
+    }
+
+    eprintln!("chatting on {} ({}). /new starts over, /model NAME switches, /exit or Ctrl-D quits.", c.base, model.as_deref().unwrap_or("default model"));
+    let mut model = model;
+    loop {
+        eprint!("\n\x1b[1myou>\x1b[0m ");
+        std::io::stderr().flush()?;
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line)? == 0 {
+            eprintln!();
+            break;
+        }
+        let line = line.trim();
+        match line {
+            "" => continue,
+            "/exit" | "/quit" => break,
+            "/new" => {
+                conv_id = None;
+                eprintln!("(new conversation)");
+                continue;
+            }
+            _ if line.starts_with("/model ") => {
+                model = Some(line[7..].trim().to_string());
+                eprintln!("(model: {})", model.as_deref().unwrap_or(""));
+                continue;
+            }
+            _ => {}
+        }
+        match send(&c, cfg, conv_id.as_deref(), line, model.as_deref(), thinking).await {
+            Ok(id) => {
+                conv_id = Some(id.clone());
+                cfg.last_conversation = Some(id);
+                cfg.save()?;
+            }
+            Err(e) => eprintln!("error: {e:#}"),
+        }
+    }
+    Ok(())
+}
+
+/// Output state for one streamed reply.
+#[derive(Default)]
+struct Render {
+    run_id: Option<String>,
+    last_id: u64,
+    printed: usize,
+    thinking_shown: bool,
+    in_thinking: bool,
+    ended: bool,
+    failed: Option<String>,
+}
+
+const DIM: &str = "\x1b[2m";
+const RESET: &str = "\x1b[0m";
+
+impl Render {
+    fn handle(&mut self, ev: Event, show_thinking: bool) {
+        if let Some(id) = ev.id {
+            self.last_id = self.last_id.max(id);
+        }
+        let d = &ev.data;
+        match ev.kind.as_str() {
+            "message.created" | "run.started" => {
+                if let Some(r) = d["run_id"].as_str() {
+                    self.run_id = Some(r.to_string());
+                }
+            }
+            "run.queued" => eprintln!("{DIM}(waiting for the model){RESET}"),
+            "thinking.delta" => {
+                if show_thinking {
+                    eprint!("{DIM}{}{RESET}", s(&d["text"]));
+                    self.in_thinking = true;
+                } else if !self.thinking_shown {
+                    eprint!("{DIM}thinking…{RESET}");
+                    self.thinking_shown = true;
+                    self.in_thinking = true;
+                }
+            }
+            "message.delta" => {
+                self.end_thinking();
+                let t = s(&d["text"]);
+                self.printed += t.chars().count();
+                print!("{t}");
+                let _ = std::io::stdout().flush();
+            }
+            "tool.started" => {
+                self.end_thinking();
+                let a = &d["arguments"];
+                let what = match d["name"].as_str().unwrap_or("") {
+                    "web_search" => format!("searching the web: {}", s(&a["query"])),
+                    "fetch_url" => format!("reading {}", s(&a["url"])),
+                    "run_shell" => format!("running: {}", s(&a["command"]).lines().next().unwrap_or("")),
+                    "read_file" => format!("reading file {}", s(&a["path"])),
+                    "write_file" => format!("writing file {}", s(&a["path"])),
+                    "list_files" => format!("listing {}", s(&a["path"])),
+                    other => format!("using {other}"),
+                };
+                eprintln!("{DIM}· {what}{RESET}");
+            }
+            "tool.completed" => {
+                if d["ok"] == json!(false) {
+                    eprintln!("{DIM}  ✗ {} failed{RESET}", s(&d["name"]));
+                }
+            }
+            "message.completed" => {
+                self.end_thinking();
+                println!();
+                let sources = d["sources"].as_array().cloned().unwrap_or_default();
+                if !sources.is_empty() {
+                    eprintln!("{DIM}sources:{RESET}");
+                    for src in sources {
+                        eprintln!("{DIM}  {} — {}{RESET}", s(&src["title"]), s(&src["url"]));
+                    }
+                }
+            }
+            "message.snapshot" => {
+                // Resumed after the run left memory: print whatever was missed.
+                let content = s(&d["message"]["content"]);
+                let rest: String = content.chars().skip(self.printed).collect();
+                self.end_thinking();
+                print!("{rest}");
+                println!();
+                self.printed = content.chars().count();
+                if let Some(e) = d["error"].as_str() {
+                    self.failed = Some(e.to_string());
+                }
+            }
+            "run.failed" => self.failed = Some(s(&d["message"])),
+            "run.cancelled" => {
+                self.end_thinking();
+                eprintln!("{DIM}(stopped){RESET}");
+            }
+            "run.ended" => self.ended = true,
+            _ => {}
+        }
+    }
+
+    fn end_thinking(&mut self) {
+        if self.in_thinking {
+            eprintln!();
+            self.in_thinking = false;
+        }
+    }
+}
+
+/// Send one message, stream the reply, resume on dropped connections.
+/// Returns the conversation id.
+async fn send(c: &Client, cfg: &Config, conv: Option<&str>, text: &str, model: Option<&str>, show_thinking: bool) -> anyhow::Result<String> {
+    let conv_id = match conv {
+        Some(id) => id.to_string(),
+        None => {
+            let r = c.post("/v1/conversations", &json!({ "model": model.or(cfg.model.as_deref()) })).await?;
+            s(&r["id"])
+        }
+    };
+    let key = uuid::Uuid::new_v4().to_string();
+    let body = json!({ "content": text, "model": model, "stream": true });
+    let mut r = Render::default();
+    let mut attempt = 0;
+    loop {
+        let stream = if let Some(run) = &r.run_id {
+            c.stream(Method::GET, &format!("/v1/runs/{run}/events"), None, &[("Last-Event-ID", r.last_id.to_string())]).await
+        } else {
+            // Same Idempotency-Key: a retry returns the original run, not a second reply.
+            c.stream(Method::POST, &format!("/v1/conversations/{conv_id}/messages"), Some(&body), &[("Idempotency-Key", key.clone())]).await
+        };
+        let result: anyhow::Result<()> = match stream {
+            Ok(mut st) => loop {
+                tokio::select! {
+                    ev = st.next() => match ev {
+                        Some(Ok(ev)) => { r.handle(ev, show_thinking); if r.ended { break Ok(()); } }
+                        Some(Err(e)) => break Err(e),
+                        None => break Err(anyhow::anyhow!("the connection closed early")),
+                    },
+                    _ = tokio::signal::ctrl_c() => {
+                        if let Some(run) = &r.run_id {
+                            let _ = c.post(&format!("/v1/runs/{run}/cancel"), &json!({})).await;
+                        }
+                        r.end_thinking();
+                        eprintln!("\n{DIM}(stopped){RESET}");
+                        return Ok(conv_id);
+                    }
+                }
+            },
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(()) => break,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                // Auth and request errors will not get better by retrying.
+                if msg.contains("not signed in") || msg.contains("Cloudflare Access") || attempt >= 5 {
+                    return Err(e);
+                }
+                attempt += 1;
+                eprintln!("{DIM}(connection lost: {msg}; resuming){RESET}");
+                tokio::time::sleep(std::time::Duration::from_millis(800 * attempt)).await;
+            }
+        }
+    }
+    if let Some(f) = r.failed {
+        bail!("the reply failed: {f}");
+    }
+    Ok(conv_id)
+}

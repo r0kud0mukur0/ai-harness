@@ -1,0 +1,43 @@
+[package]
+name = "harness-provisioner"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Per-user Proxmox LXC sandboxes: Proxmox API client, lifecycle, and the control endpoint sandboxd dials into"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "harness-provisioner"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+harness-sandbox-proto = { path = "../harness-sandbox-proto" }
+hex = "0.4"
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser"] }
+ring = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+time = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal", "fs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+tokio-util = "0.7"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+x509-parser = "0.16"
+
+[dev-dependencies]
+sandboxd = { path = "../sandboxd" }
+tempfile = "3"

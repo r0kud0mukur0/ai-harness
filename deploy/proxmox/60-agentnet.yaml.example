@@ -1,0 +1,14 @@
+# /etc/netplan/60-agentnet.yaml on the AI VM (VM 101). Second NIC only;
+# 00-installer-config.yaml (ens18) is untouched.
+network:
+  version: 2
+  ethernets:
+    agentnet0:
+      match:
+        macaddress: "<net1 MAC>"
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+      addresses:
+        - 10.88.0.1/24

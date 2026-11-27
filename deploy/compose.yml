@@ -1,0 +1,83 @@
+name: ai-harness
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      HARNESS_DB_PASSWORD: ${HARNESS_DB_PASSWORD:?set HARNESS_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-harness.sh:ro
+      - ./postgres-init.sql:/harness-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  harness:
+    build:
+      context: ..
+      dockerfile: crates/harness-server/Dockerfile
+    image: ai-harness:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE_URL: "postgres://harness:${HARNESS_DB_PASSWORD:?set HARNESS_DB_PASSWORD in .env}@postgres:5432/harness"
+      ENGINE_BASE_URL: ${ENGINE_BASE_URL:?set ENGINE_BASE_URL in .env}
+      ENGINE_API_KEY: ${ENGINE_API_KEY:-}
+      HARNESS_DEFAULT_MODEL: ${HARNESS_DEFAULT_MODEL:-}
+      HARNESS_TITLE_MODEL: ${HARNESS_TITLE_MODEL:-}
+      SEARXNG_URL: ${SEARXNG_URL:-}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      # The image binds 0.0.0.0 for Docker. This permits startup without Access
+      # verification; it does not disable JWT checks when CF_ACCESS_* are set.
+      # Keep the published port on loopback unless a trusted gate protects it.
+      HARNESS_ALLOW_NO_ACCESS: ${HARNESS_ALLOW_NO_ACCESS:-1}
+
+      # Optional LAN HTTPS listener. Also uncomment its port and secret below.
+      # HARNESS_LAN_BIND: ${HARNESS_LAN_BIND:-0.0.0.0:8443}
+      # HARNESS_LAN_DOMAIN: ${HARNESS_LAN_DOMAIN:-ai.example.com}
+      # HARNESS_LAN_NETS: ${HARNESS_LAN_NETS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,fe80::/10}
+      # HARNESS_TLS_DIR: ${HARNESS_TLS_DIR:-/data/tls}
+      # HARNESS_ACME_AGREE_TOS: ${HARNESS_ACME_AGREE_TOS:-0}
+      # CLOUDFLARE_DNS_TOKEN_FILE: ${CLOUDFLARE_DNS_TOKEN_FILE:-/run/secrets/cloudflare_dns_token}
+
+      # Per-user Proxmox sandboxes are not configured in this generic deployment.
+      # Setting them up needs docs/SANDBOXES.md, which is coming later.
+    ports:
+      # Loopback-only by default. To publish on other interfaces, change or remove
+      # 127.0.0.1 and put the service behind TLS and an access-controlled proxy.
+      - "127.0.0.1:3100:3100"
+      # Optional LAN HTTPS listener; use the Docker host's actual LAN address:
+      # - "192.168.1.50:443:8443"
+    # Persist the LAN certificate, private key, and ACME account if enabled.
+    volumes:
+      - harness-tls:/data/tls
+    # secrets:
+    #   - cloudflare_dns_token
+
+  # Optional web search. Enable the JSON format in SearXNG and set
+  # SEARXNG_URL=http://searxng:8080 in .env before uncommenting this service.
+  # searxng:
+  #   image: searxng/searxng:latest
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./searxng:/etc/searxng:rw
+
+volumes:
+  pgdata:
+  harness-tls:
+
+# Required only for the optional LAN HTTPS listener. The file must contain
+# a Cloudflare API token limited to Zone:DNS:Edit for the relevant zone.
+# secrets:
+#   cloudflare_dns_token:
+#     file: ./cloudflare_dns_token

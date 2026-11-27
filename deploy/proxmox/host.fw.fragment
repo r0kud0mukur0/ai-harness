@@ -1,0 +1,6 @@
+# /etc/pve/nodes/<node>/host.fw - keeps the host itself unfiltered and avoids
+# dropping "invalid" conntrack packets of existing guests once bridge
+# filtering is on.
+[OPTIONS]
+nf_conntrack_allow_invalid: 1
+nf_conntrack_max: 1048576

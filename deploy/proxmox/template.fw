@@ -1,0 +1,13 @@
+# /etc/pve/firewall/9000.fw - copied to every clone; the provisioner re-applies it.
+[OPTIONS]
+enable: 1
+ipfilter: 1
+macfilter: 1
+dhcp: 0
+ndp: 0
+radv: 0
+policy_in: DROP
+policy_out: DROP
+
+[RULES]
+GROUP sandbox

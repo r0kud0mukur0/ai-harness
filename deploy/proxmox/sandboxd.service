@@ -1,0 +1,22 @@
+[Unit]
+Description=Harness sandbox daemon (dials out to the control plane)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/sandboxd --config /etc/sandboxd/config.toml run
+Restart=always
+RestartSec=3
+Environment=RUST_LOG=sandboxd=info
+# Runs as root *inside an unprivileged CT* (host UID 100000) only so it can
+# keep its client key private and drop to the 'agent' user for every
+# command and file operation. setuid binaries are disabled for children.
+NoNewPrivileges=yes
+LimitNOFILE=65536
+# Mount-namespace hardening (ProtectSystem=, PrivateTmp=, ...) is left out on
+# purpose: it fails in unprivileged containers without nesting.
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
