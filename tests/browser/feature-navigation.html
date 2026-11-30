@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Feature navigation regression</title>
+<link rel="stylesheet" href="../../web/app.css">
+<div id="shell" class="shell">
+  <nav class="app-rail">Navigation</nav>
+  <aside id="sidebar" class="sidebar">Projects and chat history</aside>
+  <main class="chat-workspace">Chat</main>
+</div>
+<div id="modal-root"></div>
+<script type="module">
+import {openModal, closeWorkspacePage, closeAllModals} from '../../web/ui.js';
+const sidebar=document.querySelector('#sidebar'),chat=document.querySelector('.chat-workspace');
+const check=(value,message)=>{if(!value)throw Error(message);};
+try {
+  let allow=false,closed=0;
+  openModal({page:true,title:'Inbox',beforeClose:()=>allow,onClose:()=>closed++});
+  check(getComputedStyle(sidebar).display==='none','Inbox must not inherit chat navigation');
+  check(!document.querySelector('[aria-label="Return to chat"]'),'Top-level pages must not have a back arrow');
+  check(chat.hidden,'Chat content must be hidden');
+  check(await closeWorkspacePage()===false,'Unsaved guard must prevent navigation');
+  check(closed===0,'Rejected navigation must not dispose the page');
+  allow=true;
+  check(await closeWorkspacePage()===true,'Approved navigation must close');
+  check(closed===1&&!chat.hidden,'Chat must be restored once');
+  check(getComputedStyle(sidebar).display!=='none','Returning to Chats must restore its sidebar');
+  openModal({page:true,title:'Captures'});
+  closeAllModals();
+  check(!document.querySelector('.workspace-page')&&!chat.hidden,'Account teardown must clear the page');
+  document.title='PASS: Feature navigation';
+  window.testResult={passed:true};
+} catch(error) {
+  document.title='FAIL: Feature navigation';
+  window.testResult={passed:false,error:error.message};
+}
+</script>
+</html>

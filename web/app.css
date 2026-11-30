@@ -1062,6 +1062,7 @@ label.option-row input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 
 @media(max-width:600px) { .composer-row { flex-wrap:wrap; } #model-family { max-width:100px; } #project-select { max-width:135px; } }
 
 .workspace-page { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--bg); }
+.shell:has(.workspace-page) > .sidebar { display:none; }
 .workspace-page-header { display:flex;align-items:center;gap:10px;padding:12px 24px; }
 .workspace-page-header h1 { margin:0;font-size:18px;font-weight:500; }
 .workspace-page-body { flex:1;min-height:0;overflow:auto;padding:16px clamp(16px,4vw,56px) 40px; }
