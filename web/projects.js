@@ -11,7 +11,7 @@ const select = (values, value) => {
 };
 const connectionNames = { contains: 'Includes feature', implements: 'Implements', depends_on: 'Depends on', tests: 'Tests' };
 
-export function openProjects({ onOpenConversation, defaultModel } = {}) {
+export function openProjects({ onOpenConversation, defaultModel, initialId } = {}) {
   const account = getToken(), controller = new AbortController();
   let closed = false, generation = 0, archived = false, dirty = false, busy = false;
   let project, map, capabilities;
@@ -193,5 +193,5 @@ export function openProjects({ onOpenConversation, defaultModel } = {}) {
         h('ul', {}, result.node_ids.map(id => { const n = map.nodes.find(n => n.id === id); return h('li', { text: n ? `${n.label}${n.path ? ' · ' + n.path : ''}` : id }); })));
     } catch (e) { if (generation === turn) error(notice, e); }
   }
-  list();
+  if (initialId) detail(initialId); else list();
 }

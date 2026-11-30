@@ -33,11 +33,22 @@ export class Remote {
     this.running = true;
     this.epoch++;
     this.refreshSessions();
-    this.loop();
+    if (window.parent !== window && new URLSearchParams(location.search).get('pane') === '1') {
+      this.parentEvents = event => {
+        if (event.origin === location.origin && event.source === window.parent && event.data?.type === 'harness-remote-event') this.onEvent(event.data.event);
+      };
+      window.addEventListener('message', this.parentEvents);
+      const epoch = this.epoch;
+      Promise.all([request('/v1/approvals'), request('/v1/runs')]).then(([approvals,runs]) => {
+        if(this.running && epoch===this.epoch)this.onEvent({event:'hello',data:{approvals:approvals.data||[],active_runs:runs.data||[]}});
+      }).catch(()=>{});
+    } else this.loop();
   }
 
   stop() {
     this.running = false;
+    if(this.parentEvents)window.removeEventListener('message',this.parentEvents);
+    this.parentEvents=null;
     this.epoch++;
     if (this.abort) this.abort.abort();
     window.clearTimeout(this.refreshTimer);
@@ -73,6 +84,7 @@ export class Remote {
   }
 
   onEvent(event) {
+    if(window.parent===window)for(const frame of document.querySelectorAll('.chat-pane-frame'))frame.contentWindow?.postMessage({type:'harness-remote-event',event},location.origin);
     const d = event.data || {};
     switch (event.event) {
       case 'hello':

@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/vendor/xterm.css">
 </head>
 <body>
   <div id="app">
@@ -52,8 +53,10 @@
     </section>
 
     <div id="shell" class="shell" hidden>
+<nav class="app-rail" aria-label="Main navigation"><button id="rail-chats" class="rail-button" type="button" aria-label="Chats" title="Chats"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4Z"/></svg></button><button id="rail-inbox" class="rail-button" type="button" aria-label="Inbox" title="Inbox"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v16H4V4Zm0 10h5l2 3h2l2-3h5"/></svg></button><button id="rail-projects" class="rail-button" type="button" aria-label="Projects" title="Projects"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3V6Z"/></svg></button><button id="rail-tools" class="rail-button" type="button" aria-label="Tools & integrations" title="Tools & integrations"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path stroke-linecap="round" stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button><button id="rail-settings" class="rail-button" type="button" aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button></nav>
       <aside id="sidebar" class="sidebar" aria-label="Chats">
         <button id="close-drawer" class="btn drawer-close" type="button">Close sidebar</button>
+        <div class="sidebar-brand"><strong>Harness</strong><button id="chat-display-btn" class="icon-btn" aria-label="Chat display options" title="Chat display options">☷</button></div>
         <div class="sidebar-top">
           <button id="new-chat" class="btn new-chat" type="button">
             <span aria-hidden="true">+</span> New chat
@@ -68,11 +71,16 @@
         <div class="sidebar-nav">
           <button id="inbox-btn" class="nav-btn" type="button"><span>Inbox</span><span id="inbox-badge" class="nav-badge" hidden>0</span></button>
         </div>
+        <nav class="primary-nav" aria-label="Workspace">
+          <button id="projects-btn" class="nav-btn" type="button">Projects</button>
+          <button id="tools-btn" class="nav-btn" type="button">Tools & integrations</button>
+        </nav>
+        <div id="tools-source" hidden>
         <details class="workspace-nav">
           <summary>Workspace</summary>
           <p class="muted small">Your plans, documents and shared work.</p>
           <div class="workspace-links">
-            <button id="projects-btn" class="nav-btn" type="button">Projects</button>
+
             <button id="artifacts-btn" class="nav-btn" type="button">Artifacts</button>
             <button id="meetings-btn" class="nav-btn" type="button">Meetings</button>
             <button id="plan-btn" class="nav-btn" type="button">Plan</button>
@@ -89,7 +97,8 @@
             </div>
             <p class="muted small">Connected coding workspaces appear below when available. Their commands run on the connected computer.</p>
           </details>
-        </details>
+              </div>
+  </details>
         <div class="search-wrap">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="7"></circle>
@@ -103,6 +112,7 @@
         <nav id="conversation-list" class="conversation-list" aria-label="Conversations"></nav>
         <div id="sidebar-empty" class="sidebar-empty" hidden>No chats yet.</div>
         <div id="sidebar-loading" class="sidebar-loading" hidden>Loading…</div>
+        <button id="sidebar-account" class="sidebar-account" type="button">Account</button>
       </aside>
 
       <div id="drawer-scrim" class="drawer-scrim" aria-hidden="true"></div>
@@ -142,7 +152,7 @@
           <button id="jump-latest" class="jump-latest" type="button" hidden>Jump to latest ↓</button>
           <form id="composer" class="composer">
             <label class="sr-only" for="composer-input">Message</label>
-            <textarea id="composer-input" rows="1" placeholder="Message AI Harness" autocomplete="off"></textarea>
+            <textarea id="composer-input" rows="1" placeholder="Message Harness, or type / for commands" autocomplete="off"></textarea>
             <div class="composer-row">
               <label class="sr-only" for="model-select">Model</label>
               <select id="model-select" class="model-select" title="Model"></select>

@@ -1,3 +1,4 @@
+mod browser;
 mod access;
 mod accounts;
 mod activity;

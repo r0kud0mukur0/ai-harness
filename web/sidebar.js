@@ -17,6 +17,10 @@ export class Sidebar {
     this.activeId = null;
     this.menu = null;
     this.filter = {};
+    this.projects = [];
+    this.display = { group:'sections', sort:'updated', show:'active', density:'comfortable' };
+    try { Object.assign(this.display, JSON.parse(localStorage.getItem('harness.chat-display') || '{}')); } catch {}
+    window.addEventListener('harness-account-changed',()=>{this.projects=[];});
 
     const search = debounce(() => this.load(true), 250);
     this.searchEl.addEventListener('input', search);
@@ -52,9 +56,13 @@ export class Sidebar {
       const page = await request('/v1/conversations', {
         query: {
           q: this.query || undefined, before: reset ? undefined : this.nextBefore, limit: 50,
-          folder_id: this.filter.folder_id, tag: this.filter.tag,
+          folder_id: this.filter.folder_id, tag: this.filter.tag, archived: this.display.show === "archived",
         },
       });
+      if (reset) {
+        try { const projects = await request('/v1/projects', {query:{limit:200}}); this.projects = projects.data || []; }
+        catch (error) { if (error.name === 'AbortError') throw error; this.projects = []; }
+      }
       const data = Array.isArray(page?.data) ? page.data : [];
       if (reset) {
         this.conversations = data;
@@ -113,12 +121,54 @@ export class Sidebar {
   render() {
     this.closeMenu();
     this.listEl.replaceChildren();
-    for (const conversation of this.conversations) {
-      this.listEl.append(this.item(conversation));
+    this.listEl.classList.toggle('compact-chats',this.display.density==='compact');
+    let rows = [...this.conversations];
+    if(this.display.show==='pinned') rows=rows.filter(c=>c.pinned);
+    if(this.display.sort==='title') rows.sort((a,b)=>(a.title||'').localeCompare(b.title||''));
+    else if(this.display.sort==='created') rows.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    else rows.sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
+    const section=(label,items,open=true)=>{
+      const node=h('details',{class:'chat-section',open},h('summary',{text:label}),...items.map(c=>this.item(c)));
+      this.listEl.append(node); return node;
+    };
+    if(this.display.group==='none') for(const c of rows)this.listEl.append(this.item(c));
+    else {
+      const pinned=rows.filter(c=>c.pinned); section('Pinned',pinned).append(...(pinned.length?[]:[h('p',{class:'section-empty',text:'Pin chats to keep them close.'})]));
+      const projectSection=h('details',{class:'chat-section',open:true},h('summary',{text:'Projects'}));
+      for(const project of this.projects) {
+        const group=h('details',{class:'project-chat-section'},h('summary',{text:project.name}),
+          h('button',{class:'project-open',type:'button',text:'Open project',onclick:()=>this.callbacks.onOpenProject?.(project.id)}),
+          ...rows.filter(c=>c.project_id===project.id&&!c.pinned).map(c=>this.item(c)));
+        projectSection.append(group);
+      }
+      if(!this.projects.length)projectSection.append(h('button',{class:'project-open',type:'button',text:'Create a project',onclick:()=>document.getElementById('projects-btn').click()}));
+      this.listEl.append(projectSection);
+      const recent=rows.filter(c=>!c.pinned&&!this.projects.some(p=>p.id===c.project_id));
+      if(this.display.group==='date') {
+        const dates=[...new Set(recent.map(c=>String(c.updated_at||'').slice(0,10)))];
+        for(const date of dates)section(date||'Earlier',recent.filter(c=>String(c.updated_at||'').slice(0,10)===date));
+      } else section('Recents',recent);
     }
+    if(this.nextBefore)this.listEl.append(h('button',{class:'project-open',type:'button',text:'Load more chats',onclick:()=>this.load(false)}));
     const empty = this.conversations.length === 0;
     this.emptyEl.hidden = !empty || this.loading;
     this.emptyEl.textContent = this.query ? 'No chats match your search.' : 'No chats yet. Start a new chat.';
+  }
+
+  displayOptions() {
+    const field=(title,key,options)=>{
+      const select=h('select',{},options.map(([value,label])=>h('option',{value,text:label})));select.value=this.display[key];
+      select.addEventListener('change',()=>{this.display[key]=select.value;save();if(key==='show')this.load(true);else this.render();});
+      return h('label',{class:'field'},h('span',{text:title}),select);
+    };
+    const save=()=>{try{localStorage.setItem('harness.chat-display',JSON.stringify(this.display));}catch{}};
+    const modal=openModal({title:'Chat display',content:h('div',{},
+      field('Group by','group',[['sections','Pinned, projects and recents'],['date','Date updated'],['none','None']]),
+      field('Sort by','sort',[['updated','Last updated'],['created','Date created'],['title','Title']]),
+      field('Show','show',[['active','Active chats'],['pinned','Pinned chats'],['archived','Archived chats']]),
+      field('Display','density',[['comfortable','Comfortable'],['compact','Compact']]),
+      h('p',{class:'muted small',text:'Sorting applies to loaded chats. Load more to include older conversations.'}),
+      h('button',{class:'btn',type:'button',text:'Reset to defaults',onclick:()=>{this.display={group:'sections',sort:'updated',show:'active',density:'comfortable'};save();this.load(true);modal.close();}}))});
   }
 
   item(conversation) {
@@ -143,6 +193,11 @@ export class Sidebar {
       else this.openMenu(menuButton, conversation);
     });
 
+    open.draggable = true;
+    open.addEventListener('dragstart', event => {
+      event.dataTransfer.setData('application/x-harness-chat', conversation.id);
+      event.dataTransfer.effectAllowed = 'copy';
+    });
     item.append(open, menuButton);
     return item;
   }
@@ -159,6 +214,7 @@ export class Sidebar {
       });
       menu.append(button);
     };
+    add('Open in split view', () => this.callbacks.onSplit?.(conversation.id));
     add('Rename', () => this.rename(conversation));
     add(conversation.pinned ? 'Unpin' : 'Pin', () => this.pin(conversation));
     add('Move to folder', async () => {

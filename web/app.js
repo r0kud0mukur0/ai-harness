@@ -1,3 +1,5 @@
+import { ChatPanels } from './chat-panels.js';
+import { installSplitWorkspace } from './split-workspace.js';
 import { openProjects } from './projects.js';
 import { request, getToken, setToken, clearToken, onUnauthorized } from './api.js';
 import { Chat } from './chat.js';
@@ -9,7 +11,7 @@ import { openInbox, openJobs, startInboxBadge } from './autonomy.js';
 import { openShip } from './ship.js';
 import { openKnowledge } from './knowledge.js';
 import { startLearningEvents } from './learning.js';
-import { toast, browserName, FALLBACK_MODELS, h, closeAllModals } from './ui.js';
+import { toast, browserName, FALLBACK_MODELS, h, openModal, closeAllModals } from './ui.js';
 import { googleAvailable, startGoogleSignIn, completeGoogleSignIn } from './oauth.js';
 import { openAdmin } from './admin.js';
 import { openLibrary, loadPresets } from './library.js';
@@ -100,7 +102,7 @@ const chat = new Chat({
       setDocumentTitle(conversation.title);
     }
   },
-  onActive: (id) => sidebar.setActive(id),
+  onActive: (id) => { sidebar.setActive(id); panels.setConversation(id); },
   onStreaming: () => {},
   onDetail: (detail) => remote.setDetail(detail),
   onNewChat: () => { presetSelect.value = ''; },
@@ -112,6 +114,10 @@ const chat = new Chat({
     return options;
   },
 });
+
+const splitWorkspace = installSplitWorkspace({ main, chat });
+sidebar.callbacks.onSplit = id => splitWorkspace.add(id);
+const panels = new ChatPanels({ main, chat, onSplit: id => splitWorkspace.add(id) });
 
 const artifacts = new Artifacts({
   onTitle: (title) => {
@@ -153,6 +159,22 @@ sidebar.callbacks.onTagsChanged = () => folderBar.load();
 const slash = new SlashPrompts({
   textarea: document.getElementById('composer-input'),
   form: document.getElementById('composer'),
+  commands: [
+    { command: 'help', title: 'Explore tools and integrations', action: () => openTools() },
+    { command: 'new', title: 'Start a new chat', action: () => newChatButton.click() },
+    { command: 'chats', title: 'Find a conversation', action: () => { openDrawer(); searchInput.focus(); } },
+    { command: 'projects', title: 'Browse projects', action: () => document.getElementById('projects-btn').click() },
+    { command: 'model', title: 'Choose your model', action: () => { chat.modelEl.focus(); try { chat.modelEl.showPicker(); } catch {} } },
+    { command: 'connectors', title: 'Connect your apps', action: () => document.getElementById('mcp-btn').click() },
+    { command: 'meetings', title: 'Meeting notes and recordings', action: () => document.getElementById('meetings-btn').click() },
+    { command: 'artifacts', title: 'Documents, boards and sheets', action: () => artifactsButton.click() },
+    { command: 'knowledge', title: 'Your reference documents', action: () => document.getElementById('knowledge-btn').click() },
+    { command: 'plan', title: 'Goals and plans', action: () => document.getElementById('plan-btn').click() },
+    { command: 'jobs', title: 'Scheduled work', action: () => jobsButton.click() },
+    { command: 'inbox', title: 'Notifications and approvals', action: () => inboxButton.click() },
+    { command: 'cancel', title: 'Stop the current reply', action: () => chat.stop() },
+    { command: 'settings', title: 'Account and preferences', action: () => openSettingsModal() },
+  ],
 });
 
 async function loadPresetOptions() {
@@ -265,6 +287,8 @@ let stopLearning = null;
 
 function followLearning() {
   stopLearning?.();
+  stopLearning = null;
+  if(window.parent!==window || document.querySelector('.chat-pane-frame'))return;
   stopLearning = startLearningEvents((card, kind) => {
     if (card.conversation_id && card.conversation_id === chat.conversationId) chat.addLearned(card);
     else if (kind === 'learning.learned' && card.status === 'pending') toast('Harness has something to remember that needs your approval (Settings → Memory & skills).', 'info');
@@ -280,6 +304,7 @@ async function bootstrap() {
     const me = await request('/v1/me');
     if (!current()) return;
     user = me.user;
+    document.getElementById("sidebar-account").textContent = user.name || "Account";
     if (user?.must_change_password) {
       authScreen.hidden = true;
       const changed = await requirePasswordChange();
@@ -435,7 +460,7 @@ function openConversationById(id) {
 function openFromLocation() {
   const m = /[#&]c=([0-9a-f-]{36})/i.exec(window.location.hash || '');
   if (m) {
-    history.replaceState(null, '', window.location.pathname);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
     openConversationById(m[1]);
   }
 }
@@ -581,3 +606,39 @@ async function start() {
 start();
 
 document.getElementById('projects-btn').addEventListener('click', () => { closeDrawer(); openProjects({ onOpenConversation: openConversationById, defaultModel: chat.defaultModel }); });
+
+function openTools() {
+  closeDrawer();
+  const entries = [
+    ['Create', 'artifacts-btn', 'Documents & boards', 'Write, sketch, or work with a spreadsheet'],
+    ['Create', 'meetings-btn', 'Meetings', 'Capture a meeting and turn it into next steps'],
+    ['Organize', 'plan-btn', 'Plans', 'Set goals and track the next step'],
+    ['Organize', 'captures-btn', 'Quick notes', 'Save an idea for later'],
+    ['Organize', 'knowledge-btn', 'Reference documents', 'Give your chats useful sources'],
+    ['Automate', 'jobs-btn', 'Scheduled tasks', 'Run useful work on a schedule'],
+    ['Automate', 'activity-btn', 'Activity', 'See what Harness has been doing'],
+    ['Connect', 'mcp-btn', 'Integrations', 'Connect apps, browse skills and manage requests'],
+    ['Develop', 'ship-btn', 'Publish changes', 'Review code before sharing it'],
+  ];
+  const search = h('input', {type:'search', placeholder:'Find a tool…', 'aria-label':'Search tools'});
+  const list = h('div', {class:'tool-directory'});
+  const modal = openModal({title:'Tools & integrations', content:h('div',{},search,list),wide:true});
+  function render() {
+    const matches=entries.filter(e=>e.join(' ').toLowerCase().includes(search.value.toLowerCase()));
+    list.replaceChildren();
+    for(const category of [...new Set(matches.map(e=>e[0]))]) {
+      list.append(h('section', {}, h('h3',{text:category}), ...matches.filter(e=>e[0]===category).map(([,id,title,description])=>h('button',{class:'tool-directory-item',type:'button',onclick:()=>{modal.close();document.getElementById(id).click();}}, h('strong',{text:title}),h('span',{text:description})))));
+    }
+    if(!matches.length) list.append(h('p',{text:'No tools match your search.'}));
+  }
+  search.addEventListener('input',render);render();search.focus();
+}
+document.getElementById('tools-btn').addEventListener('click',openTools);
+
+for (const [rail,target] of [['inbox','inbox-btn'],['projects','projects-btn'],['tools','tools-btn'],['settings','settings-btn']]) document.getElementById('rail-'+rail).addEventListener('click',()=>document.getElementById(target).click());
+document.getElementById('rail-chats').addEventListener('click',()=>{showChat();searchInput.focus();});
+document.getElementById('sidebar-account').addEventListener('click',openSettingsModal);
+document.getElementById('chat-display-btn').addEventListener('click',()=>sidebar.displayOptions());
+sidebar.callbacks.onOpenProject=id=>openProjects({onOpenConversation:openConversationById,defaultModel:chat.defaultModel,initialId:id});
+
+window.addEventListener("harness-pane-layout",()=>{if(user)followLearning();});

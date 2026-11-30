@@ -6,7 +6,8 @@ import { h } from './ui.js';
 const SLASH_RE = /(^|\s)\/([a-z0-9_-]*)$/i;
 
 export class SlashPrompts {
-  constructor({ textarea, form }) {
+  constructor({ textarea, form, commands = [] }) {
+    this.commands = commands;
     this.textarea = textarea;
     this.form = form;
     this.form.classList.add('slash-host');
@@ -75,10 +76,10 @@ export class SlashPrompts {
     };
     if (this.prompts === null) {
       if (!this.loading) this.load();
-      this.renderLoading();
+      this.render(this.matches(match[2]));
       return;
     }
-    if (!this.prompts.length) {
+    if (!this.prompts.length && !this.commands.length) {
       this.renderEmpty();
       return;
     }
@@ -94,12 +95,12 @@ export class SlashPrompts {
     const needle = String(query || '').toLowerCase();
     const prefixed = [];
     const rest = [];
-    for (const prompt of this.prompts || []) {
+    for (const prompt of [...(this.range?.start === 0 ? this.commands : []), ...(this.prompts || [])]) {
       const command = String(prompt.command || '').toLowerCase();
       if (command.startsWith(needle)) prefixed.push(prompt);
       else if (String(prompt.title || '').toLowerCase().includes(needle)) rest.push(prompt);
     }
-    return [...prefixed, ...rest].slice(0, 8);
+    return [...prefixed, ...rest];
   }
 
   ensurePopup() {
@@ -107,7 +108,7 @@ export class SlashPrompts {
     this.popup = h('div', {
       class: 'slash-popup',
       role: 'listbox',
-      'aria-label': 'Slash prompts',
+      'aria-label': 'Commands and prompts',
     });
     this.form.append(this.popup);
   }
@@ -170,13 +171,14 @@ export class SlashPrompts {
     const value = this.textarea.value;
     const before = value.slice(0, range.start);
     const after = value.slice(range.end);
-    const content = String(prompt.content ?? '');
+    const content = prompt.action ? '' : String(prompt.content ?? '');
     this.textarea.value = before + content + after;
     const caret = before.length + content.length;
     this.textarea.setSelectionRange(caret, caret);
     this.close();
     this.textarea.dispatchEvent(new Event('input', { bubbles: true }));
     this.textarea.focus();
+    if (prompt.action) prompt.action();
   }
 
   onKeyDown(event) {

@@ -751,6 +751,18 @@ async fn finish(
             run.emit("run.failed", json!({ "code": code, "message": err.unwrap_or("unknown error") }));
         }
     }
+    if spec.needs_title {
+        let title = fallback_title(&spec.history);
+        if !title.is_empty() {
+            let saved = async {
+                let mut tx = db::tenant_tx(&state.db, spec.owner).await?;
+                let changed = store::set_title_if_empty(&mut tx, spec.conversation_id, &title).await?;
+                tx.commit().await?;
+                Ok::<bool, sqlx::Error>(changed)
+            }.await;
+            if matches!(saved, Ok(true)) { run.emit("title.updated", json!({"conversation_id":spec.conversation_id,"title":title})); }
+        }
+    }
     run.emit("run.ended", json!({ "status": status }));
     state.events.publish(
         spec.owner,
@@ -812,11 +824,12 @@ async fn make_title(state: &AppState, spec: &RunSpec, reply: &str, run: &RunStat
         }
         let saved = async {
             let mut tx = db::tenant_tx(&state.db, spec.owner).await?;
-            store::set_title_if_empty(&mut tx, spec.conversation_id, &title).await?;
-            tx.commit().await
+            let changed = store::set_title_if_empty(&mut tx, spec.conversation_id, &title).await?;
+            tx.commit().await?;
+            Ok::<bool, sqlx::Error>(changed)
         }
         .await;
-        if saved.is_ok() {
+        if matches!(saved, Ok(true)) {
             run.emit("title.updated", json!({ "conversation_id": spec.conversation_id, "title": title }));
             state.events.publish(
                 spec.owner,
@@ -829,4 +842,18 @@ async fn make_title(state: &AppState, spec: &RunSpec, reply: &str, run: &RunStat
         _ = tokio::time::timeout(std::time::Duration::from_secs(30), work) => {}
         _ = run.cancel.cancelled() => {}
     };
+}
+
+fn fallback_title(history: &[ChatMessage]) -> String {
+    history.iter().find(|m| m.role == "user").map(|m| m.content.split_whitespace().take(8).collect::<Vec<_>>().join(" ").chars().take(80).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod title_fallback_tests {
+    use super::*;
+    #[test] fn names_use_the_first_user_message_and_are_bounded() {
+        let history = vec![ChatMessage::new("system", "private instructions"), ChatMessage::new("user", "  Design a new app\nfor my team today please "), ChatMessage::new("user", "later message")];
+        assert_eq!(fallback_title(&history), "Design a new app for my team today");
+        assert!(fallback_title(&[]).is_empty());
+    }
 }

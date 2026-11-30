@@ -1,3 +1,4 @@
+import { effortRank } from './ui.js';
 import { request } from './api.js';
 import { toast, modelLabel } from './ui.js';
 import { MessageView } from './messages.js';
@@ -93,7 +94,7 @@ export class Chat {
   }
 
   setModels(models, defaultModel = '') {
-    this.models = Array.isArray(models) && models.length ? models : [];
+    this.models = Array.isArray(models) && models.length ? [...models].sort((a,b) => effortRank(b.id) - effortRank(a.id)) : [];
     this.defaultModel = defaultModel || this.models[0]?.id || '';
     const current = this.model || this.defaultModel;
     this.modelEl.replaceChildren();

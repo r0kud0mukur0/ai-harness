@@ -177,7 +177,7 @@ impl Dispatch {
     }
 
     fn private_source(&self, name: &str) -> bool {
-        name=="project_map" || (self.spec.project.is_some() && agent::is_agent_tool(name)) || crate::lifeos::is_tool(name) || name == "memory" || crate::rag::Rag::is_tool(name) || crate::artifact_tools::handles(name) || self.mcp.handles(name)
+        name=="browser" || name=="project_map" || (self.spec.project.is_some() && agent::is_agent_tool(name)) || crate::lifeos::is_tool(name) || name == "memory" || crate::rag::Rag::is_tool(name) || crate::artifact_tools::handles(name) || self.mcp.handles(name)
     }
 
     async fn persist_context(&self) -> anyhow::Result<()> {

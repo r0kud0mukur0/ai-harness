@@ -13,6 +13,8 @@ pub struct SlashCommand {
     pub arguments: &'static str,
 }
 
+pub fn effort_rank(id: &str) -> u8 { match id { "deepseek-max" => 4, "deepseek-deep" => 3, "deepseek-low" => 2, "deepseek-instant" => 1, _ => 0 } }
+
 pub const COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/chats", description: "Find and resume a chat", arguments: "" },
     SlashCommand { name: "/new", description: "Start a new chat", arguments: "" },
@@ -1041,7 +1043,7 @@ impl State {
             Msg::Chats { generation, before, result } => self.apply_chats(generation, before, result),
             Msg::Models(result) => {
                 match result {
-                    Ok((models, default)) => { self.models = models; self.default_model = default.or(self.default_model.clone()); self.retry = None; }
+                    Ok((models, default)) => { self.models = models; self.models.sort_by_key(|m| std::cmp::Reverse(effort_rank(&m.id))); self.default_model = default.or(self.default_model.clone()); self.retry = None; }
                     Err(error) => self.fail(format!("Models: {error}"), Some(Effect::LoadView(View::Models))),
                 }
                 vec![]

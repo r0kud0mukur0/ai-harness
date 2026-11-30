@@ -12,10 +12,11 @@ AI Harness is a self-hosted, multi-user AI chat and agent platform written in Ru
 - Meetings through a browser companion in the user's own Google Meet session, with notes and reviewed artifact proposals.
 - MCP connectors, tasks, skills, elicitation and bounded file transfer; bounded JavaScript CodeMode.
 - Opt-in advisor reviews, `/ship` PR preparation and monitoring, and owner-scoped activity with a monthly recap.
-- Optional per-user Proxmox LXC sandboxes for shell and file tools. This is an advanced setup; sandbox documentation will follow.
+- Optional per-user Proxmox LXC sandboxes for shell and file tools. [Chat workspace setup](docs/CHAT-WORKSPACE.md) covers terminals and the shared VM browser.
 - A built-in web UI served by the Rust server. It uses a strict Content Security Policy and needs no build step.
 - An interactive terminal workspace: launch `harness-cli` to browse shared chats, projects, models, approvals and active runs. Explicit commands and JSON output remain available for scripts.
 - Private projects or connected repositories, with shared chats and an editable feature/file map that records evidence and known impact.
+- Per-chat Files, Changes, Terminal, Browser and Background tasks panels, plus up to four independent web chat panes.
 - Automatic direct connection when the same server address is reachable without Cloudflare Access. Harness account authentication remains required.
 - An iOS app distributed separately.
 

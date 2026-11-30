@@ -8,6 +8,7 @@ mod sandbox;
 mod remote;
 mod ship;
 mod projects;
+mod chat_workspace;
 mod learning;
 mod lifeos;
 mod files;
@@ -33,7 +34,7 @@ use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer, trace::
 use crate::{AppState, access, artifacts, tailscale};
 
 /// The web UI renders model output; scripts may only come from this origin.
-pub(crate) const WEB_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+pub(crate) const WEB_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'self' https: http:; frame-ancestors 'self'";
 
 /// The tunnel-facing app: except for `/healthz` and `/v1/info`, every request
 /// needs a Cloudflare Access JWT or the Tailscale gate (when configured).
@@ -61,6 +62,11 @@ fn routes(state: &AppState) -> Router<AppState> {
     let mut r = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/info", get(info))
+        .route("/v1/conversations/{id}/workspace/files", get(chat_workspace::files))
+        .route("/v1/conversations/{id}/workspace/browser", post(chat_workspace::browser))
+        .route("/v1/conversations/{id}/workspace/terminals", get(chat_workspace::terminal_list).post(chat_workspace::terminal_open))
+        .route("/v1/conversations/{id}/workspace/terminals/{session}", get(chat_workspace::terminal_read).post(chat_workspace::terminal_input))
+        .route("/v1/conversations/{id}/workspace/changes", get(chat_workspace::changes))
         .route("/v1/connection", get(connection))
         .route("/readyz", get(readyz))
         // accounts

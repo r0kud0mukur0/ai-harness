@@ -173,13 +173,13 @@ pub async fn delete_conversation(tx: &mut Tx, id: Uuid) -> sqlx::Result<bool> {
     Ok(r.rows_affected() > 0)
 }
 
-pub async fn set_title_if_empty(tx: &mut Tx, id: Uuid, title: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE conversations SET title = $2 WHERE id = $1 AND title IS NULL")
+pub async fn set_title_if_empty(tx: &mut Tx, id: Uuid, title: &str) -> sqlx::Result<bool> {
+    let result = sqlx::query("UPDATE conversations SET title = $2 WHERE id = $1 AND title IS NULL")
         .bind(id)
         .bind(title)
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 pub async fn all_messages(tx: &mut Tx, conversation_id: Uuid) -> sqlx::Result<Vec<Message>> {

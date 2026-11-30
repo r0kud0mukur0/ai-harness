@@ -1,5 +1,14 @@
 # Third-party notices
 
+## xterm.js
+
+The web and native iOS terminal surfaces bundle `@xterm/xterm` 6.0.0 and
+`@xterm/addon-fit` 0.11.0, under the MIT license. Full license texts accompany
+the files in `web/vendor/` and `ios/Harness/TerminalResources/`.
+
+The optional VM browser uses an operator-installed Playwright runtime
+(Apache-2.0). Playwright and Chromium binaries are not distributed in this repo.
+
 ## Hermes Agent (Nous Research)
 
 The learning loop in `crates/harness-server/src/learning/` ports these parts of [Hermes Agent](https://github.com/NousResearch/hermes-agent):

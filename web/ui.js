@@ -264,3 +264,5 @@ export function modelLabel(id) {
 }
 
 export const FALLBACK_MODELS = [];
+
+export function effortRank(id) { return ({"deepseek-max": 4, "deepseek-deep": 3, "deepseek-low": 2, "deepseek-instant": 1})[id] ?? 0; }

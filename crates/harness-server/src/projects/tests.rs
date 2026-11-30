@@ -57,6 +57,17 @@ async fn http_owner_isolation_conversations_and_archive_matrix() {
     let chats=format!("{}/v1/conversations",server.url);let mut chat_ids=vec![];
     for _ in 0..2 {let response=ca.post(&chats).json(&json!({"model":"mock","title":"Project chat","project_id":id})).send().await.unwrap();assert!(response.status().is_success());let c:Value=response.json().await.unwrap();chat_ids.push(c["id"].as_str().unwrap().to_string());assert_eq!(c["project_id"],id);}
     let listed:Value=ca.get(format!("{chats}?project_id={id}")).send().await.unwrap().json().await.unwrap();assert_eq!(listed["data"].as_array().unwrap().len(),2);
+    for suffix in ["files", "changes", "terminals"] {
+        let endpoint=format!("{chats}/{}/workspace/{suffix}",chat_ids[0]);
+        assert_eq!(cb.get(&endpoint).send().await.unwrap().status(),404);
+        // A project without a configured VM must never execute on the API host.
+        assert_eq!(ca.get(&endpoint).send().await.unwrap().status(),403);
+    }
+    for suffix in ["browser", "terminals"] {
+        let endpoint=format!("{chats}/{}/workspace/{suffix}",chat_ids[0]);
+        assert_eq!(cb.post(&endpoint).json(&json!({"action":"snapshot"})).send().await.unwrap().status(),404);
+        assert_eq!(ca.post(&endpoint).json(&json!({"action":"snapshot"})).send().await.unwrap().status(),403);
+    }
     assert_eq!(cb.post(&chats).json(&json!({"model":"mock","project_id":id})).send().await.unwrap().status(),404);
     let response=ca.patch(&item).json(&json!({"expected_revision":1,"archived":true})).send().await.unwrap();assert_eq!(response.status(),200);
     assert_eq!(ca.post(&chats).json(&json!({"model":"mock","project_id":id})).send().await.unwrap().status(),409);
