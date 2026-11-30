@@ -11,7 +11,7 @@ export function openShip() {
   let dirty = () => false, saveDraft = async () => null;
   const controller = new AbortController();
   const canLeave = () => !dirty() || confirmUnsaved(async () => !!(await saveDraft()));
-  const modal = openModal({ title: 'Publish changes', wide: true, beforeClose: canLeave, onClose: () => {
+  const modal = openModal({ page: true, title: 'Publish changes', wide: true, beforeClose: canLeave, onClose: () => {
     closed = true; version++; clearTimeout(timer); controller.abort();
   } });
   const listSection = h('section', { class: 'settings-section' });

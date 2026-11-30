@@ -29,7 +29,7 @@ export class AttachmentTray {
     const row = composer.querySelector('.composer-row');
     const left = h('div', { class: 'composer-left' }, this.buttonEl, this.menuEl, this.inputEl);
     row.insertBefore(left, row.firstChild);
-    left.append(chat.modelEl);
+
 
     this.buttonEl.addEventListener('click', (event) => {
       event.stopPropagation();

@@ -215,7 +215,7 @@ fn routes(state: &AppState) -> Router<AppState> {
             .route("/artifact-app/{id}/manifest.webmanifest", get(crate::artifact_pwa::manifest));
         // Same origin as the API: the browser already carries the Access cookie.
         let site = Router::new()
-            .nest_service("/ui-20261130b", ServeDir::new(dir.clone()))
+            .nest_service("/ui-20261130c", ServeDir::new(dir.clone()))
             .fallback_service(ServeDir::new(dir))
             .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
             .layer(middleware::from_fn(crate::artifact_pwa::public_asset))

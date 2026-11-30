@@ -19,6 +19,7 @@ export class Chat {
     this.formEl = document.getElementById('composer');
     this.inputEl = document.getElementById('composer-input');
     this.modelEl = document.getElementById('model-select');
+    this.familyEl = document.getElementById('model-family');
     this.sendEl = document.getElementById('send-btn');
     this.stopEl = document.getElementById('stop-btn');
     this.titleEl = document.getElementById('chat-title');
@@ -71,6 +72,7 @@ export class Chat {
       }
     });
     this.inputEl.addEventListener('input', () => this.autoGrow());
+    this.familyEl.addEventListener('change',()=>{this.setModel(this.models.find(m=>this.family(m.id)===this.familyEl.value)?.id||'');this.modelEl.dispatchEvent(new Event('change'));});
     this.modelEl.addEventListener('change', () => {
       this.model = this.modelEl.value;
       if (this.conversationId) {
@@ -97,19 +99,23 @@ export class Chat {
     this.models = Array.isArray(models) && models.length ? [...models].sort((a,b) => effortRank(b.id) - effortRank(a.id)) : [];
     this.defaultModel = defaultModel || this.models[0]?.id || '';
     const current = this.model || this.defaultModel;
-    this.modelEl.replaceChildren();
-    for (const model of this.models) {
-      this.modelEl.append(option(model.id, modelLabel(model.id)));
-    }
-    if (!this.models.length) this.modelEl.append(option('', 'Default model'));
+    this.familyEl.replaceChildren(...[...new Set(this.models.map(m=>this.family(m.id)))].map(id=>option(id,id)));
     this.setModel(current);
   }
 
+  family(id) { return effortRank(id)>0 ? 'DeepSeek' : id; }
+
   setModel(id) {
-    const exists = [...this.modelEl.options].some((model) => model.value === id);
-    if (exists) this.modelEl.value = id;
-    else if (this.modelEl.options.length) this.modelEl.selectedIndex = 0;
-    this.model = this.modelEl.value || '';
+    const selected=this.models.find(m=>m.id===id)||(id?{id}:this.models[0]);
+    const available=selected&&!this.models.some(m=>m.id===selected.id)?[...this.models,selected]:this.models;
+    const family=selected?this.family(selected.id):'';
+    if(family&&![...this.familyEl.options].some(o=>o.value===family))this.familyEl.append(option(family,family));
+    this.familyEl.value=family;
+    this.modelEl.replaceChildren(...available.filter(m=>this.family(m.id)===family).map(m=>option(m.id,effortRank(m.id)>0?modelLabel(m.id):'Default effort')));
+    if(!this.modelEl.options.length)this.modelEl.append(option('','Default'));
+    this.modelEl.value=selected?.id||'';
+    this.model=this.modelEl.value;
+    this.modelEl.disabled=family!=='DeepSeek';
   }
 
   newChat() {

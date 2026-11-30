@@ -345,3 +345,32 @@ async fn hermes_import() {
     .unwrap();
     assert_eq!(rep.skills_skipped.len(), 1);
 }
+
+#[tokio::test]
+async fn session_recall_is_tenant_private_bounded_and_tainted() {
+    let db = need_db!();
+    let owner=user(&db).await;
+    let other=user(&db).await;
+    let current=conversation(&db,owner).await;
+    let public=conversation(&db,owner).await;
+    let private=conversation(&db,owner).await;
+    let foreign=conversation(&db,other).await;
+    for (user,conv,content) in [(owner,public,"recallneedle public decision"),(owner,private,"<private>recallneedle hidden decision</private>"),(other,foreign,"recallneedle foreign decision")] {
+        let mut tx=db::tenant_tx(&db,user).await.unwrap();
+        sqlx::query("INSERT INTO messages(id,owner_id,conversation_id,role,content,status) VALUES($1,$2,$3,'user',$4,'done')")
+            .bind(Uuid::now_v7()).bind(user).bind(conv).bind(content).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let mut run=rl(owner,current,false);
+    let result=call(&db,&mut run,"session_search",json!({"query":"recallneedle","limit":1})).await.unwrap();
+    let body:serde_json::Value=serde_json::from_str(&result.text).unwrap();
+    assert_eq!(body["results"].as_array().unwrap().len(),1);
+    assert_eq!(body["results"][0]["conversation_id"],public.to_string());
+    assert!(!result.text.contains("hidden decision"));assert!(!result.text.contains("foreign decision"));assert!(run.tainted);
+    assert!(call(&db,&mut run,"session_search",json!({"query":"x"})).await.is_err());
+    assert!(call(&db,&mut run,"session_search",json!({"query":"recallneedle","limit":11})).await.is_err());
+    let mut tx=db::tenant_tx(&db,owner).await.unwrap();
+    sqlx::query("UPDATE conversations SET deleted_at=now() WHERE id=$1").bind(public).execute(&mut *tx).await.unwrap();tx.commit().await.unwrap();
+    let result=call(&db,&mut run,"session_search",json!({"query":"recallneedle"})).await.unwrap();
+    let body:serde_json::Value=serde_json::from_str(&result.text).unwrap();assert!(body["results"].as_array().unwrap().is_empty());
+}

@@ -136,7 +136,7 @@ export function startLearningEvents(onCard) {
 
 // ---------- the Memory & skills screen ----------
 
-export function openLearning({ onChanged } = {}) {
+export function openLearning({ onChanged, page = false } = {}) {
   const tabs = [
     ['learned', 'Learned'],
     ['memory', 'Memory'],
@@ -146,7 +146,7 @@ export function openLearning({ onChanged } = {}) {
   const tabBar = h('div', { class: 'tab-bar', role: 'tablist', 'aria-label': 'Memory and skills sections' });
   const panel = h('div', { class: 'tab-panel', role: 'tabpanel', id: 'learning-panel' });
   const content = h('div', { class: 'learning' }, tabBar, panel);
-  const modal = openModal({ title: 'Memory & skills', content });
+  const modal = openModal({ page, title: 'Memory & skills', content });
   modal.dialog.classList.add('modal-wide');
 
   let current = 'learned';

@@ -26,7 +26,7 @@ export function resetLifeOS() { accountEpoch++; drafts.clear(); for (const modal
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', event => { if (drafts.size) { event.preventDefault(); event.returnValue = ''; } });
 
 function modal(title, content, onClose) {
-  const item = openModal({ title, content, wide: true, onClose: () => { dialogs.delete(item); onClose?.(); } });
+  const item = openModal({ page: ['Plan', 'Captures'].includes(title), title, content, wide: true, onClose: () => { dialogs.delete(item); onClose?.(); } });
   dialogs.add(item); return item;
 }
 async function act(action) { try { return await action(); } catch (error) { toast(error.message || 'Could not complete this action.'); } }

@@ -11,12 +11,12 @@ const select = (values, value) => {
 };
 const connectionNames = { contains: 'Includes feature', implements: 'Implements', depends_on: 'Depends on', tests: 'Tests' };
 
-export function openProjects({ onOpenConversation, defaultModel, initialId } = {}) {
+export function openProjects({ onOpenConversation, defaultModel, initialId, createNew = false } = {}) {
   const account = getToken(), controller = new AbortController();
   let closed = false, generation = 0, archived = false, dirty = false, busy = false;
   let project, map, capabilities;
   const alive = () => !closed && getToken() === account;
-  const modal = openModal({ title: 'Projects', wide: true,
+  const modal = openModal({ page: true, title: 'Projects', wide: true,
     beforeClose: async () => !busy && (!dirty || await confirmDialog({ title: 'Discard changes?', message: 'Your unsaved changes will be lost.', confirmLabel: 'Discard changes' })),
     onClose: () => { closed = true; controller.abort(); generation++; },
   });
@@ -193,5 +193,5 @@ export function openProjects({ onOpenConversation, defaultModel, initialId } = {
         h('ul', {}, result.node_ids.map(id => { const n = map.nodes.find(n => n.id === id); return h('li', { text: n ? `${n.label}${n.path ? ' · ' + n.path : ''}` : id }); })));
     } catch (e) { if (generation === turn) error(notice, e); }
   }
-  if (initialId) detail(initialId); else list();
+  if (initialId) detail(initialId); else if(createNew) create(); else list();
 }

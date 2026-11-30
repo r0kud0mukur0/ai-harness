@@ -12,7 +12,7 @@ export function openKnowledge({ user }) {
     pollTimer = undefined;
   };
   const modal = openModal({
-    title: 'Knowledge',
+    page: true, title: 'Knowledge',
     wide: true,
     onClose: () => {
       closed = true;

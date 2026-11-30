@@ -10,8 +10,8 @@ import { Remote } from './remote.js';
 import { openInbox, openJobs, startInboxBadge } from './autonomy.js';
 import { openShip } from './ship.js';
 import { openKnowledge } from './knowledge.js';
-import { startLearningEvents } from './learning.js';
-import { toast, browserName, FALLBACK_MODELS, h, openModal, closeAllModals } from './ui.js';
+import { startLearningEvents, openLearning } from './learning.js';
+import { toast, browserName, FALLBACK_MODELS, h, openModal, closeAllModals, closeWorkspacePage } from './ui.js';
 import { googleAvailable, startGoogleSignIn, completeGoogleSignIn } from './oauth.js';
 import { openAdmin } from './admin.js';
 import { openLibrary, loadPresets } from './library.js';
@@ -52,6 +52,7 @@ let inboxPoll = null;
 const authGoogle = document.getElementById('auth-google');
 const authGoogleButton = document.getElementById('auth-google-btn');
 const presetSelect = document.getElementById('preset-select');
+const projectSelect = document.getElementById('project-select');
 
 let user = null;
 let sessionToken = getToken();
@@ -102,12 +103,13 @@ const chat = new Chat({
       setDocumentTitle(conversation.title);
     }
   },
-  onActive: (id) => { sidebar.setActive(id); panels.setConversation(id); },
+  onActive: (id) => { projectSelect.hidden=!!id; sidebar.setActive(id); panels.setConversation(id); },
   onStreaming: () => {},
   onDetail: (detail) => remote.setDetail(detail),
-  onNewChat: () => { presetSelect.value = ''; },
+  onNewChat: () => { presetSelect.value = ''; projectSelect.value=''; projectSelect.hidden=false; },
   newChatOptions: () => {
     const options = {};
+    if(projectSelect.value) options.project_id = projectSelect.value;
     if (presetSelect.value) options.preset_id = presetSelect.value;
     const folder = folderBar.filter.folder_id;
     if (folder && folder !== 'none') options.folder_id = folder;
@@ -642,7 +644,50 @@ document.getElementById('tools-btn').addEventListener('click',openTools);
 for (const [rail,target] of [['inbox','inbox-btn'],['projects','projects-btn'],['tools','tools-btn'],['settings','settings-btn']]) document.getElementById('rail-'+rail).addEventListener('click',()=>document.getElementById(target).click());
 document.getElementById('rail-chats').addEventListener('click',()=>{showChat();searchInput.focus();});
 document.getElementById('sidebar-account').addEventListener('click',openSettingsModal);
-document.getElementById('chat-display-btn').addEventListener('click',()=>sidebar.displayOptions());
+document.getElementById('rail-home').addEventListener('click',()=>document.getElementById('rail-chats').click());
+sidebar.callbacks.onProjects=projects=>{
+  const selected=projectSelect.value;
+  projectSelect.replaceChildren(h('option',{value:'',text:'Personal chat'}),...projects.map(p=>h('option',{value:p.id,text:p.name})));
+  if(projects.some(p=>p.id===selected))projectSelect.value=selected;
+};
+sidebar.callbacks.onNewProjectChat=id=>{if(!showChat())return;closeDrawer();chat.newChat();projectSelect.value=id;chat.inputEl.focus();};
+document.getElementById('create-menu').addEventListener('click',()=>{
+  const modal=openModal({title:'Create',content:h('div',{class:'create-options'},
+    h('button',{class:'btn',text:'New chat',onclick:()=>{modal.close();projectSelect.value='';newChatButton.click();}}),
+    h('button',{class:'btn',text:'New project',onclick:()=>{modal.close();closeDrawer();openProjects({onOpenConversation:openConversationById,defaultModel:chat.defaultModel,createNew:true});}}))});
+});
+const railFeatures=[['artifacts','Artifacts','M4 4h12v16H4zM8 8h4M8 12h4M19 7v13'],['meetings','Meetings','M3 6h12v12H3zM15 10l6-4v12l-6-4'],['plan','Plans','M5 5h14v16H5zM9 3h6v4H9zM8 12h8M8 16h6'],['captures','Quick notes','M5 3h14v18H5zM8 8h8M8 12h8M8 16h4'],['knowledge','Knowledge','M3 5h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 7v15'],['jobs','Scheduled tasks','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'],['activity','Activity','M3 12h4l3-7 4 14 3-7h4'],['mcp','Integrations','M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'],['ship','Publish changes','M12 16V3M7 8l5-5 5 5M4 14v7h16v-7']];
+for(const [id,title,path] of railFeatures){
+  const button=h('button',{class:'rail-button',type:'button','aria-label':title,title,onclick:()=>document.getElementById(id+'-btn').click()});
+  button.innerHTML=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  document.getElementById('rail-settings').before(button);
+}
+document.getElementById('rail-tools').hidden=true;
 sidebar.callbacks.onOpenProject=id=>openProjects({onOpenConversation:openConversationById,defaultModel:chat.defaultModel,initialId:id});
 
 window.addEventListener("harness-pane-layout",()=>{if(user)followLearning();});
+
+// Navigation waits for the current page's unsaved-change guard before switching.
+let replayNavigation=false;
+document.addEventListener('click',async event=>{
+  if(replayNavigation)return;
+  const target=event.target.closest('#app-rail button, #conversation-list .conv-open, #new-chat, #create-menu');
+  if(!target || !document.querySelector('.workspace-page'))return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(await closeWorkspacePage()) { replayNavigation=true;try{target.click();}finally{replayNavigation=false;} }
+},true);
+
+const memoryButton=h('button',{class:'rail-button',type:'button','aria-label':'Memory & skills',title:'Memory & skills',onclick:()=>{closeDrawer();openLearning({page:true});}});
+memoryButton.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5c-4-6-10 0-7 4-5 4 0 10 4 8 0 5 6 5 6 0 5 2 9-4 4-8 3-4-3-10-7-4ZM12 5v14M5 9l4 2m10-2-4 2"/></svg>';
+document.getElementById('rail-settings').before(memoryButton);
+
+const updateRailSelection=()=>{
+  const title=document.querySelector('.workspace-page')?.getAttribute('aria-label');
+  const aliases={'Scheduled jobs':'Scheduled tasks','Plan':'Plans','Captures':'Quick notes','Connectors':'Integrations'};
+  const selected=aliases[title]||title||(artifactsOpen?'Artifacts':'Chats');
+  for(const button of document.querySelectorAll('#app-rail button')) {
+    if(button.getAttribute('aria-label')===selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+  }
+};
+new MutationObserver(updateRailSelection).observe(shell,{childList:true,subtree:true});
+updateRailSelection();

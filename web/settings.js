@@ -7,7 +7,7 @@ import { advisorSection } from './advisor.js';
 export function openSettings(options = {}) {
   const { user, onSignOut, onDeleted, onUserChanged, onLibrary, onAdmin, onGoogle } = options;
   const body = h('div', { class: 'modal-body' });
-  const modal = openModal({ title: 'Settings', content: body });
+  const modal = openModal({ page: true, title: 'Settings', content: body });
 
   if (user) {
     body.append(h('section', { class: 'settings-section' },

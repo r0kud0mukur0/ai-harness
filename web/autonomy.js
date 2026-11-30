@@ -13,7 +13,7 @@ function when(value) {
 }
 
 export function openInbox({ onOpenConversation, onUnreadChanged } = {}) {
-  const modal = openModal({ title: 'Inbox', wide: true });
+  const modal = openModal({ page: true, title: 'Inbox', wide: true });
   const body = modal.body;
   let unread = 0;
   let before = null;
@@ -171,7 +171,7 @@ export function openInbox({ onOpenConversation, onUnreadChanged } = {}) {
 
 export function openJobs({ user, onOpenConversation } = {}) {
   const controller = new AbortController();
-  const modal = openModal({ title: 'Scheduled jobs', wide: true, onClose: () => controller.abort() });
+  const modal = openModal({ page: true, title: 'Scheduled jobs', wide: true, onClose: () => controller.abort() });
   const body = modal.body;
   const defaultTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   let defaults = { job: {}, subagent: {}, tz: defaultTz };

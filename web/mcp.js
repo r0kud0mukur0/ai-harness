@@ -25,7 +25,7 @@ function surface(title) {
   let timer;
   const valid = () => !controller.signal.aborted && account === getToken();
   const closeAccount = () => modal.close();
-  const modal = openModal({ title, content: h('div', {}, error, body), wide: true, onClose: () => {
+  const modal = openModal({ page: title === 'Connectors', title, content: h('div', {}, error, body), wide: true, onClose: () => {
     controller.abort(); clearInterval(timer); windows.delete(modal);
     window.removeEventListener('harness-account-changed', closeAccount);
     window.removeEventListener('storage', closeAccount);

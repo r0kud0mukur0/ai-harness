@@ -67,7 +67,7 @@ function statusBadge(status, sourceStatus) {
 
 export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCaptures } = {}) {
   let controller = new AbortController();
-  const modal = openModal({ title: 'Activity', wide: true, onClose: () => controller.abort() });
+  const modal = openModal({ page: true, title: 'Activity', wide: true, onClose: () => controller.abort() });
   const body = modal.body;
 
   const tabActivity = h('button', { class: 'tab active', type: 'button', role: 'tab', text: 'Activity' });

@@ -104,7 +104,28 @@ export function closeAllModals() {
   for (const close of [...modalClosers].reverse()) close();
 }
 
-export function openModal({ title, content, onClose, beforeClose, wide = false }) {
+let workspacePage = null;
+export async function closeWorkspacePage() {
+  if (!workspacePage) return true;
+  return workspacePage.close();
+}
+function openWorkspacePage({title,content,onClose,beforeClose}) {
+  const host=document.querySelector('.chat-workspace') || document.querySelector('.main');
+  const body=h('div',{class:'workspace-page-body'});
+  if(content)body.append(content);
+  const back=h('button',{class:'icon-btn',type:'button','aria-label':'Return to chat',text:'←'});
+  const dialog=h('section',{class:'workspace-page','aria-label':title},h('header',{class:'workspace-page-header'},h('button',{class:'icon-btn menu-btn',type:'button','aria-label':'Open sidebar',text:'☰',onclick:()=>document.getElementById('menu-btn').click()}),back,h('h1',{text:title})),body);
+  host.hidden=true;host.after(dialog);
+  let closed=false,closing=false;
+  const finish=()=>{if(closed)return;closed=true;dialog.remove();host.hidden=false;modalClosers.delete(finish);if(workspacePage?.dialog===dialog)workspacePage=null;onClose?.();};
+  const close=async()=>{if(closed)return true;if(closing)return false;closing=true;try{if(beforeClose&&!await beforeClose())return false;finish();return true;}finally{closing=false;}};
+  const page={body,dialog,close};workspacePage=page;modalClosers.add(finish);
+  back.addEventListener('click',close);
+  return page;
+}
+
+export function openModal({ title, content, onClose, beforeClose, wide = false, page = false }) {
+  if(page && !workspacePage) return openWorkspacePage({title,content,onClose,beforeClose});
   const root = document.getElementById('modal-root');
   if (!root) return { close() {}, body: document.createElement('div') };
   const previous = document.activeElement;

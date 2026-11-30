@@ -18,6 +18,9 @@ export class Sidebar {
     this.menu = null;
     this.filter = {};
     this.projects = [];
+    this.expandedProjects = new Set();
+    this.projectDisplay = {sort:'title'};
+    try { Object.assign(this.projectDisplay, JSON.parse(localStorage.getItem('harness.project-display') || '{}')); } catch {}
     this.display = { group:'sections', sort:'updated', show:'active', density:'comfortable' };
     try { Object.assign(this.display, JSON.parse(localStorage.getItem('harness.chat-display') || '{}')); } catch {}
     window.addEventListener('harness-account-changed',()=>{this.projects=[];});
@@ -60,7 +63,7 @@ export class Sidebar {
         },
       });
       if (reset) {
-        try { const projects = await request('/v1/projects', {query:{limit:200}}); this.projects = projects.data || []; }
+        try { const projects = await request('/v1/projects', {query:{limit:200}}); this.projects = projects.data || []; this.callbacks.onProjects?.(this.projects); }
         catch (error) { if (error.name === 'AbortError') throw error; this.projects = []; }
       }
       const data = Array.isArray(page?.data) ? page.data : [];
@@ -127,45 +130,50 @@ export class Sidebar {
     if(this.display.sort==='title') rows.sort((a,b)=>(a.title||'').localeCompare(b.title||''));
     else if(this.display.sort==='created') rows.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
     else rows.sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
-    const section=(label,items,open=true)=>{
-      const node=h('details',{class:'chat-section',open},h('summary',{text:label}),...items.map(c=>this.item(c)));
-      this.listEl.append(node); return node;
-    };
-    if(this.display.group==='none') for(const c of rows)this.listEl.append(this.item(c));
-    else {
-      const pinned=rows.filter(c=>c.pinned); section('Pinned',pinned).append(...(pinned.length?[]:[h('p',{class:'section-empty',text:'Pin chats to keep them close.'})]));
-      const projectSection=h('details',{class:'chat-section',open:true},h('summary',{text:'Projects'}));
-      for(const project of this.projects) {
-        const group=h('details',{class:'project-chat-section'},h('summary',{text:project.name}),
-          h('button',{class:'project-open',type:'button',text:'Open project',onclick:()=>this.callbacks.onOpenProject?.(project.id)}),
-          ...rows.filter(c=>c.project_id===project.id&&!c.pinned).map(c=>this.item(c)));
-        projectSection.append(group);
-      }
-      if(!this.projects.length)projectSection.append(h('button',{class:'project-open',type:'button',text:'Create a project',onclick:()=>document.getElementById('projects-btn').click()}));
-      this.listEl.append(projectSection);
-      const recent=rows.filter(c=>!c.pinned&&!this.projects.some(p=>p.id===c.project_id));
-      if(this.display.group==='date') {
-        const dates=[...new Set(recent.map(c=>String(c.updated_at||'').slice(0,10)))];
-        for(const date of dates)section(date||'Earlier',recent.filter(c=>String(c.updated_at||'').slice(0,10)===date));
-      } else section('Recents',recent);
+    const heading=(label,scope)=>h('summary',{},h('span',{class:'section-heading'},h('span',{text:label}),scope?h('button',{class:'icon-btn',type:'button',text:'≡','aria-label':`${label} display options`,onclick:e=>{e.preventDefault();e.stopPropagation();this.displayOptions(scope);}}):null));
+    const section=(label,items,scope)=>{const node=h('details',{class:'chat-section',open:true},heading(label,scope),...items.map(c=>this.item(c)));this.listEl.append(node);return node;};
+    const pinned=rows.filter(c=>c.pinned);
+    if(pinned.length)section('Pinned',pinned);
+    const projectSection=h('details',{class:'chat-section',open:true},heading('Projects','projects'));
+    const projects=[...this.projects].sort((a,b)=>this.projectDisplay.sort==='title'?a.name.localeCompare(b.name):String(b.updated_at||b.created_at).localeCompare(String(a.updated_at||a.created_at)));
+    for(const project of projects) {
+      const add=h('button',{class:'icon-btn project-add',type:'button',text:'+','aria-label':`New chat in ${project.name}`,onclick:e=>{e.preventDefault();e.stopPropagation();this.callbacks.onNewProjectChat?.(project.id);}});
+      const group=h('details',{class:'project-chat-section',open:this.expandedProjects.has(project.id)},
+        h('summary',{},h('span',{class:'project-name',text:project.name}),add),
+        ...rows.filter(c=>c.project_id===project.id&&!c.pinned).map(c=>this.item(c)));
+      group.addEventListener('toggle',()=>{if(group.open)this.expandedProjects.add(project.id);else this.expandedProjects.delete(project.id);});
+      projectSection.append(group);
     }
+    this.listEl.append(projectSection);
+    const recent=rows.filter(c=>!c.pinned&&!this.projects.some(p=>p.id===c.project_id));
+    const recents=section('Recents',[], 'recents');
+    if(this.display.group==='date') {
+      const dates=[...new Set(recent.map(c=>String(c.updated_at||'').slice(0,10)))];
+      for(const date of dates)recents.append(h('p',{class:'section-empty',text:date||'Earlier'}),...recent.filter(c=>String(c.updated_at||'').slice(0,10)===date).map(c=>this.item(c)));
+    } else recents.append(...recent.map(c=>this.item(c)));
     if(this.nextBefore)this.listEl.append(h('button',{class:'project-open',type:'button',text:'Load more chats',onclick:()=>this.load(false)}));
     const empty = this.conversations.length === 0;
     this.emptyEl.hidden = !empty || this.loading;
     this.emptyEl.textContent = this.query ? 'No chats match your search.' : 'No chats yet. Start a new chat.';
   }
 
-  displayOptions() {
+  displayOptions(scope = 'recents') {
+    if(scope==='projects') {
+      const select=h('select',{'aria-label':'Sort projects'},h('option',{value:'title',text:'Name'}),h('option',{value:'updated',text:'Last updated'}));select.value=this.projectDisplay.sort;
+      select.addEventListener('change',()=>{this.projectDisplay.sort=select.value;localStorage.setItem('harness.project-display',JSON.stringify(this.projectDisplay));this.render();});
+      openModal({title:'Projects display',content:h('label',{class:'field'},h('span',{text:'Sort projects'}),select)});return;
+    }
     const field=(title,key,options)=>{
       const select=h('select',{},options.map(([value,label])=>h('option',{value,text:label})));select.value=this.display[key];
       select.addEventListener('change',()=>{this.display[key]=select.value;save();if(key==='show')this.load(true);else this.render();});
       return h('label',{class:'field'},h('span',{text:title}),select);
     };
     const save=()=>{try{localStorage.setItem('harness.chat-display',JSON.stringify(this.display));}catch{}};
-    const modal=openModal({title:'Chat display',content:h('div',{},
-      field('Group by','group',[['sections','Pinned, projects and recents'],['date','Date updated'],['none','None']]),
+    const modal=openModal({title:'Recents display',content:h('div',{},
+      field('Group by','group',[['sections','None'],['date','Date updated']]),
       field('Sort by','sort',[['updated','Last updated'],['created','Date created'],['title','Title']]),
       field('Show','show',[['active','Active chats'],['pinned','Pinned chats'],['archived','Archived chats']]),
+      h('button',{class:'btn',type:'button',text:'Folders & filters',onclick:()=>{const bar=document.getElementById('folder-bar');bar.classList.toggle('show-filters');modal.close();}}),
       field('Display','density',[['comfortable','Comfortable'],['compact','Compact']]),
       h('p',{class:'muted small',text:'Sorting applies to loaded chats. Load more to include older conversations.'}),
       h('button',{class:'btn',type:'button',text:'Reset to defaults',onclick:()=>{this.display={group:'sections',sort:'updated',show:'active',density:'comfortable'};save();this.load(true);modal.close();}}))});

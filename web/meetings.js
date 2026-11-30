@@ -20,7 +20,7 @@ function download(name, type, value) {
 export function openMeetings(options = {}) {
   const root = h('div', { class: 'meetings-panel' });
   let closed = false;
-  const modal = openModal({ title: 'Meetings', content: root,
+  const modal = openModal({ page: true, title: 'Meetings', content: root,
     beforeClose: () => !dirty || confirmUnsaved(saveNotes),
     onClose: () => { closed = true; epoch++; window.clearTimeout(pollTimer); window.removeEventListener('beforeunload', warnDraft); },
   });
