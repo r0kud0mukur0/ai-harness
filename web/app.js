@@ -499,12 +499,14 @@ settingsTopButton.addEventListener('click', openSettingsModal);
 
 const compactView = window.matchMedia('(max-width: 800px)');
 const sidebarEl = document.getElementById('sidebar');
+const railEl = document.getElementById('app-rail');
 const mainEl = document.querySelector('.main');
 
 function syncDrawer() {
   const compact = compactView.matches;
   const open = compact && shell.classList.contains('sidebar-open');
   sidebarEl.inert = compact && !open;
+  railEl.inert = compact && !open;
   mainEl.inert = open;
   if (compact && !open) sidebarEl.setAttribute('aria-hidden', 'true');
   else sidebarEl.removeAttribute('aria-hidden');
@@ -513,9 +515,11 @@ function syncDrawer() {
   if (open) {
     sidebarEl.setAttribute('role', 'dialog');
     sidebarEl.setAttribute('aria-modal', 'true');
+    sidebarEl.setAttribute('aria-owns', 'app-rail');
   } else {
     sidebarEl.removeAttribute('role');
     sidebarEl.removeAttribute('aria-modal');
+    sidebarEl.removeAttribute('aria-owns');
   }
 }
 
@@ -564,11 +568,11 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Tab' && compactView.matches && shell.classList.contains('sidebar-open') && document.getElementById('modal-root').hidden) {
-    const items = [...sidebarEl.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])')]
+    const items = [railEl,sidebarEl].flatMap(region=>[...region.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])')])
       .filter((el) => !el.closest('[inert]') && el.offsetParent !== null);
     const first = items[0];
     const last = items[items.length - 1];
-    if (!sidebarEl.contains(document.activeElement)) {
+    if (!sidebarEl.contains(document.activeElement) && !railEl.contains(document.activeElement)) {
       event.preventDefault();
       (event.shiftKey ? last : first)?.focus();
     } else if (event.shiftKey && document.activeElement === first) {
