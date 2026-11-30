@@ -247,6 +247,8 @@ async fn delegate(state: &AppState, spec: &RunSpec, parent: &Arc<RunState>, call
         model: spec.model.clone(),
         tools: spec.tools,
         sandbox: spec.sandbox,
+        project: spec.project.clone(),
+        remote: spec.remote.clone(),
         background: spec.autonomy.background,
     };
     let (state, parent, call_id, a) = (state.clone(), parent.clone(), call_id.to_string(), a.clone());
@@ -266,6 +268,8 @@ struct DelegateSpec {
     model: String,
     tools: bool,
     sandbox: bool,
+    project: Option<crate::projects::execution::Context>,
+    remote: Option<crate::agent::RemoteCtx>,
     background: Option<Priority>,
 }
 
@@ -319,6 +323,13 @@ async fn delegate_inner(state: &AppState, spec: &DelegateSpec, parent: &Arc<RunS
             Some(spec.conversation_id),
         )
         .await?;
+        if let Some(project) = &spec.project {
+            crate::projects::execution::lock(&mut tx, project.id, true).await?;
+            let current = crate::projects::execution::resolve(&mut tx, project.id).await?;
+            anyhow::ensure!(&current == project, "project execution binding changed");
+            sqlx::query("UPDATE conversations SET project_id=$2 WHERE id=$1")
+                .bind(conv).bind(project.id).execute(&mut *tx).await?;
+        }
         let prompt = if context.is_empty() {
             goal.clone()
         } else {
@@ -343,7 +354,8 @@ async fn delegate_inner(state: &AppState, spec: &DelegateSpec, parent: &Arc<RunS
             sandbox: spec.sandbox,
             created: json!({ "user_message": user_msg, "run_id": run_id, "conversation_id": conv, "assistant_message_id": asst,
                              "model": spec.model, "parent_run_id": spec.run_id }),
-            remote: None,
+            remote: if spec.project.is_some() { spec.remote.clone() } else { None },
+            project: spec.project.clone(),
             rag_scope: state.rag.as_ref().map(|_| Default::default()),
             autonomy: RunCtx {
                 kind: RunKind::Subagent,

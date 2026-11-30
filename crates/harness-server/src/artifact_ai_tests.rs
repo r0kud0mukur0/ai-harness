@@ -168,7 +168,7 @@ async fn model_calls(
             tools: true,
             sandbox: false,
             created: json!({}),
-            remote: None,
+            remote: None, project: None,
             rag_scope: None,
             autonomy: crate::autonomy::RunCtx {
                 background: unattended.then_some(crate::engine_sched::Priority::Scheduled),

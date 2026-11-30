@@ -169,6 +169,14 @@ async fn dispatch(req: ToSandbox, rt: &Arc<Runtime>, state: &Arc<State>, out: &m
             reply(out, id, ev).await;
         }
         Op::FileRead(r) => file(rt, out, id, FileOp::Read(r)),
+        Op::ScopedFile {root,operation} => {
+            let operation=match *operation {
+                Op::FileRead(r)=>Some(FileOp::Read(r)),Op::FileWrite(w)=>Some(FileOp::Write(w)),
+                Op::FileList {path}=>Some(FileOp::List(path)),Op::FileStat {path}=>Some(FileOp::Stat(path)),
+                Op::FileDelete {path,recursive}=>Some(FileOp::Delete {path,recursive}),_=>None,
+            };
+            match operation {Some(operation)=>file(rt,out,id,FileOp::Scoped(root,Box::new(operation))),None=>reply(out,id,err(ErrorCode::BadRequest,"scope accepts only file operations")).await}
+        }
         Op::FileWrite(w) => file(rt, out, id, FileOp::Write(w)),
         Op::FileList { path } => file(rt, out, id, FileOp::List(path)),
         Op::FileStat { path } => file(rt, out, id, FileOp::Stat(path)),

@@ -147,7 +147,7 @@ async fn preset_parameter_setup_obeys_stop_and_deadline() {
         crate::runs::spawn(h.state.clone(), crate::runs::RunSpec {
             owner:user.id, run_id:rid, conversation_id:conv.id, assistant_message_id:assistant, model:"fixture-model".into(),
             history:vec![crate::engine::ChatMessage::new("user", "QA")], branch_ids:vec![prompt.id], needs_title:false,
-            tools:false, sandbox:false, created:json!({}), remote:None, rag_scope:None,
+            tools:false, sandbox:false, created:json!({}), remote:None,project:None, rag_scope:None,
             autonomy:crate::autonomy::RunCtx { budget:crate::autonomy::Budget { max_seconds:Some(1), ..Default::default() }, done:Some(done), ..Default::default() },
         });
         tokio::time::timeout(Duration::from_secs(1), async {

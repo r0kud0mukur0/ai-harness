@@ -23,6 +23,7 @@ use crate::runtime::Runtime;
 use crate::users::Account;
 
 pub enum FileOp {
+    Scoped(String,Box<FileOp>),
     Read(FileReadRequest),
     Write(FileWriteRequest),
     List(String),
@@ -175,6 +176,25 @@ impl Fs {
 
     fn run(&self, op: FileOp) -> Result<Event, ProtoError> {
         match op {
+            FileOp::Scoped(root,op)=>{
+                let root=self.lexical(&root)?;
+                if root==self.root {return Err(ProtoError::new(ErrorCode::BadRequest,"scope must be a workspace subdirectory"));}
+                // Reject pre-existing symlink ancestors before creating any
+                // directories: a scope cannot alias another project folder.
+                let mut ancestor=self.root.clone();
+                for part in root.strip_prefix(&self.root).map_err(|_|ProtoError::new(ErrorCode::OutsideWorkspace,"scope outside workspace"))?.components() {
+                    ancestor.push(part);
+                    match std::fs::symlink_metadata(&ancestor) {
+                        Ok(meta) if meta.file_type().is_symlink()=>return Err(ProtoError::new(ErrorCode::OutsideWorkspace,"scope root cannot follow a symlink")),
+                        Ok(_)=>{}, Err(e) if e.kind()==std::io::ErrorKind::NotFound=>break,
+                        Err(e)=>return Err(io_err(e,&ancestor)),
+                    }
+                }
+                self.create_dirs(&root)?;
+                let real=self.contained(&root)?;
+                if real!=root {return Err(ProtoError::new(ErrorCode::OutsideWorkspace,"scope root cannot follow a symlink"));}
+                Fs {root:real}.run(*op)
+            }
             FileOp::Read(r) => self.read(r),
             FileOp::Write(w) => self.write(w),
             FileOp::List(p) => self.list(&p),
@@ -428,6 +448,25 @@ mod tests {
         assert_eq!(e.code, ErrorCode::OutsideWorkspace);
         let e = fs.run(FileOp::Delete { path: rel(&fs, ""), recursive: true }).unwrap_err();
         assert_eq!(e.code, ErrorCode::BadRequest);
+    }
+
+    #[test]
+    fn project_scope_rejects_traversal_and_symlink_aliases() {
+        let d=tempfile::tempdir().unwrap();let fs=fs(d.path());let root=rel(&fs,"projects/a");
+        let scoped=|op|FileOp::Scoped(root.clone(),Box::new(op));
+        fs.run(scoped(FileOp::Write(FileWriteRequest{path:"src/main.rs".into(),data:"safe".into(),mode:WriteMode::Truncate,create_dirs:true,permissions:None}))).unwrap();
+        assert_eq!(std::fs::read_to_string(d.path().join("projects/a/src/main.rs")).unwrap(),"safe");
+        for path in ["../b/secret",&rel(&fs,"projects/b/secret")] {
+            assert_eq!(fs.run(scoped(FileOp::Read(FileReadRequest{path:path.into(),offset:0,len:None}))).unwrap_err().code,ErrorCode::OutsideWorkspace);
+        }
+        std::fs::create_dir_all(d.path().join("projects/b")).unwrap();std::fs::write(d.path().join("projects/b/secret"),"other").unwrap();
+        std::os::unix::fs::symlink(d.path().join("projects/b"),d.path().join("projects/a/link")).unwrap();
+        assert_eq!(fs.run(scoped(FileOp::Read(FileReadRequest{path:"link/secret".into(),offset:0,len:None}))).unwrap_err().code,ErrorCode::OutsideWorkspace);
+        assert_eq!(fs.run(scoped(FileOp::Write(FileWriteRequest{path:"link/secret".into(),data:"bad".into(),mode:WriteMode::Append,create_dirs:false,permissions:None}))).unwrap_err().code,ErrorCode::OutsideWorkspace);
+        std::os::unix::fs::symlink(d.path().join("projects/b"),d.path().join("alias")).unwrap();
+        assert_eq!(fs.run(FileOp::Scoped(rel(&fs,"alias/new"),Box::new(FileOp::List("".into())))).unwrap_err().code,ErrorCode::OutsideWorkspace);
+        assert!(!d.path().join("projects/b/new").exists(),"invalid scope cannot create through an alias");
+        assert_eq!(std::fs::read_to_string(d.path().join("projects/b/secret")).unwrap(),"other");
     }
 
     #[test]

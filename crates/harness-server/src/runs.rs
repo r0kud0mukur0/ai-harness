@@ -266,6 +266,7 @@ pub struct RunSpec {
     pub created: Value,
     /// Tools run on the user's computer through `harness-cli agent` (remote control).
     pub remote: Option<agent::RemoteCtx>,
+    pub project: Option<crate::projects::execution::Context>,
     /// Attachments from this branch; an empty scope still permits owned/shared KB search.
     pub rag_scope: Option<crate::rag::Scope>,
     /// Lane, budget and parent of the run (default: an interactive chat turn).
@@ -339,6 +340,16 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
     let mut setup_error = None;
     let mut params = None;
     let setup = async {
+        if let Some(ctx)=&spec.project {
+            let mut tx=db::tenant_tx(&state.db,spec.owner).await?;
+            let current=crate::projects::execution::resolve(&mut tx,ctx.id).await?;
+            anyhow::ensure!(&current==ctx,"project binding changed");
+            let context=crate::projects::execution::instructions(ctx,crate::projects::map(&mut tx,ctx.id).await?);
+            let private=crate::learning::privacy::has_private_boundary(&context);
+            crate::learning::record_context(&mut tx,spec.conversation_id,&["project map context".into()],private).await?;
+            tx.commit().await?;
+            history.insert(0,ChatMessage::new("system",context));
+        }
         params = crate::workspace::conversation_params(&state.db, spec.owner, spec.conversation_id).await;
         let mut offer_rag = false;
         if let (Some(rag), Some(scope)) = (state.rag.as_ref(), spec.rag_scope.as_ref()) {
@@ -422,6 +433,7 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
         let defs = tool_defs.get_or_insert_with(|| Value::Array(vec![]));
         if let Value::Array(defs) = defs {
             defs.extend(crate::lifeos::definitions().as_array().cloned().unwrap_or_default());
+            if spec.project.is_some() { defs.push(crate::projects::tool_definition()); }
         }
         if let Some(ev) = compact::prepare(
             &state,

@@ -610,13 +610,17 @@ impl PtyWriter {
 /// Path-restricted file access inside the sandbox's `/workspace`.
 pub struct Files<'a> {
     h: &'a SandboxHandle,
+    root: Option<String>,
 }
 
 impl Files<'_> {
+    async fn unary(&self, op:Op)->Result<Event,SandboxError> {
+        let op=match &self.root {Some(root)=>Op::ScopedFile {root:root.clone(),operation:Box::new(op)},None=>op};
+        self.h.unary(op,DEFAULT_CALL_TIMEOUT).await
+    }
     pub async fn read_chunk(&self, path: &str, offset: u64, len: u64) -> Result<(Vec<u8>, u64, bool), SandboxError> {
         let ev = self
-            .h
-            .unary(Op::FileRead(FileReadRequest { path: path.into(), offset, len: Some(len) }), DEFAULT_CALL_TIMEOUT)
+            .unary(Op::FileRead(FileReadRequest { path: path.into(), offset, len: Some(len) }))
             .await?;
         match ev {
             Event::FileData { data, size, eof, .. } => Ok((data.into_vec(), size, eof)),
@@ -669,28 +673,28 @@ impl Files<'_> {
     }
 
     pub async fn write_with(&self, req: FileWriteRequest) -> Result<u64, SandboxError> {
-        match self.h.unary(Op::FileWrite(req), DEFAULT_CALL_TIMEOUT).await? {
+        match self.unary(Op::FileWrite(req)).await? {
             Event::FileWritten { bytes } => Ok(bytes),
             other => Err(SandboxError::Unexpected(format!("{other:?}"))),
         }
     }
 
     pub async fn list(&self, path: &str) -> Result<Vec<FileEntry>, SandboxError> {
-        match self.h.unary(Op::FileList { path: path.into() }, DEFAULT_CALL_TIMEOUT).await? {
+        match self.unary(Op::FileList { path: path.into() }).await? {
             Event::Listing { entries } => Ok(entries),
             other => Err(SandboxError::Unexpected(format!("{other:?}"))),
         }
     }
 
     pub async fn stat(&self, path: &str) -> Result<FileEntry, SandboxError> {
-        match self.h.unary(Op::FileStat { path: path.into() }, DEFAULT_CALL_TIMEOUT).await? {
+        match self.unary(Op::FileStat { path: path.into() }).await? {
             Event::Stat(e) => Ok(e),
             other => Err(SandboxError::Unexpected(format!("{other:?}"))),
         }
     }
 
     pub async fn delete(&self, path: &str, recursive: bool) -> Result<(), SandboxError> {
-        self.h.unary(Op::FileDelete { path: path.into(), recursive }, DEFAULT_CALL_TIMEOUT).await.map(|_| ())
+        self.unary(Op::FileDelete { path: path.into(), recursive }).await.map(|_| ())
     }
 }
 
@@ -768,7 +772,13 @@ impl SandboxHandle {
     }
 
     pub fn files(&self) -> Files<'_> {
-        Files { h: self }
+        Files { h: self, root:None }
+    }
+
+    /// Refuse old daemons before sending a request that could ignore its root.
+    pub fn scoped_files(&self,root:&str)->Result<Files<'_>,SandboxError> {
+        require_scoped_files(&self.inner.hello)?;
+        Ok(Files {h:self,root:Some(root.to_string())})
     }
 
     pub async fn health(&self) -> Result<HealthReport, SandboxError> {
@@ -788,10 +798,25 @@ impl SandboxHandle {
     }
 }
 
+fn require_scoped_files(hello:&Hello)->Result<(),SandboxError> {
+    if !hello.capabilities.iter().any(|c|c==proto::SCOPED_FILES_CAPABILITY) {
+        return Err(SandboxError::Unexpected("project file access requires an updated sandboxd with files_scoped_v1; no file operation was sent".into()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn scoped_files_require_explicit_daemon_capability() {
+        let mut hello=Hello {protocol:proto::PROTOCOL_VERSION,vmid:2001,hostname:"qa".into(),daemon_version:"old".into(),capabilities:vec!["files".into()]};
+        assert!(require_scoped_files(&hello).unwrap_err().to_string().contains("updated sandboxd"));
+        hello.capabilities.push(proto::SCOPED_FILES_CAPABILITY.into());
+        assert!(require_scoped_files(&hello).is_ok());
+    }
 
     #[test]
     fn binding() {

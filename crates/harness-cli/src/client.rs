@@ -1,11 +1,9 @@
 //! HTTP client for the Harness API (docs/API.md).
 //!
-//! Every request carries the Cloudflare Access service-token headers when one
-//! is configured. Access checks them; a server reached directly (for example
-//! through split DNS on the local network) ignores them, so the same URL and
-//! settings work in both places.
+//! Probe the configured origin without credentials before choosing direct or
+//! configured Access headers. Account identity and the server URL never change.
 
-use std::time::Duration;
+use std::{sync::Arc, time::{Duration, Instant}};
 
 use anyhow::{Context, bail};
 use eventsource_stream::Eventsource;
@@ -15,13 +13,21 @@ use serde_json::Value;
 
 use crate::store::{self, Config, Connection};
 
+#[cfg(test)]
+mod connection_tests;
+
 #[derive(Clone)]
 pub struct Client {
     pub base: String,
     http: reqwest::Client,
     stream_http: reqwest::Client,
     token: Option<String>,
+    access_headers: header::HeaderMap,
+    route: Arc<tokio::sync::Mutex<Option<Route>>>,
+    probe: bool,
 }
+
+struct Route { checked: Instant, direct: bool, tailscale: bool }
 
 /// One server-sent event.
 #[derive(Debug)]
@@ -32,11 +38,17 @@ pub struct Event {
 }
 
 impl Client {
+    #[cfg(test)]
+    pub fn fixture(base: String) -> Self {
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build().unwrap();
+        Self { base, http: http.clone(), stream_http: http, token: Some("fixture-token".into()), access_headers: header::HeaderMap::new(), route: Arc::default(), probe: false }
+    }
     /// MCP client calls use a bounded response and never retry a mutation.
     pub async fn mcp_call(&self, method: Method, path: &str, body: Option<&Value>) -> anyhow::Result<Value> {
-        let mut req = self.req(&self.http, method, path);
+        let read = method == Method::GET;
+        let mut req = self.req(&self.http, method, path).await;
         if let Some(body) = body { req = req.json(body); }
-        bounded_json(req.send().await?).await
+        bounded_json(self.send(&self.http, req, read).await?).await
     }
 
     pub async fn mcp_upload(&self, path: &std::path::Path) -> anyhow::Result<Value> {
@@ -50,13 +62,15 @@ impl Client {
         let boundary = format!("harness-{}", uuid::Uuid::new_v4());
         let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
         body.extend(bytes); body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
-        bounded_json(self.req(&self.http, Method::POST, "/v1/mcp/files").header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(body).send().await?).await
+        let req = self.req(&self.http, Method::POST, "/v1/mcp/files").await.header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(body);
+        bounded_json(self.send(&self.http, req, false).await?).await
     }
 
     /// Explicit local destination, exclusive creation and cleanup on error/drop.
     pub async fn mcp_download(&self, id: uuid::Uuid, output: &std::path::Path) -> anyhow::Result<u64> {
         use std::io::Write;
-        let response = self.req(&self.http, Method::GET, &format!("/v1/files/{id}/content")).send().await?;
+        let req = self.req(&self.http, Method::GET, &format!("/v1/files/{id}/content")).await;
+        let response = self.send(&self.http, req, true).await?;
         if !response.status().is_success() { bounded_json(response).await?; bail!("download failed"); }
         anyhow::ensure!(response.content_length().is_none_or(|n| n <= FILE_LIMIT), "download exceeds 25 MiB");
         let mut options = std::fs::OpenOptions::new(); options.write(true).create_new(true);
@@ -101,7 +115,6 @@ impl Client {
         let ua = format!("harness-cli/{}", env!("CARGO_PKG_VERSION"));
         let build = |timeout: Option<Duration>| {
             let mut b = reqwest::Client::builder()
-                .default_headers(headers.clone())
                 .user_agent(ua.clone())
                 // Access answers unauthenticated requests with a redirect to its login page.
                 .redirect(reqwest::redirect::Policy::none())
@@ -111,19 +124,86 @@ impl Client {
             }
             b.build()
         };
-        Ok(Self { base, http: build(Some(Duration::from_secs(60)))?, stream_http: build(None)?, token })
+        let url = reqwest::Url::parse(&base).context("invalid server URL")?;
+        anyhow::ensure!(matches!(url.scheme(), "http" | "https") && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none(), "server URL must be HTTP(S) without credentials, query or fragment");
+        Ok(Self { base, http: build(Some(Duration::from_secs(60)))?, stream_http: build(None)?, token, access_headers: headers, route: Arc::default(), probe: true })
     }
 
     pub fn signed_in(&self) -> bool {
         self.token.is_some()
     }
 
-    fn req(&self, http: &reqwest::Client, method: Method, path: &str) -> reqwest::RequestBuilder {
-        let r = http.request(method, format!("{}{}", self.base, path));
+    async fn req(&self, http: &reqwest::Client, method: Method, path: &str) -> reqwest::RequestBuilder {
+        let direct = self.direct().await;
+        let mut r = http.request(method, format!("{}{}", self.base, path));
+        if !direct { r = r.headers(self.access_headers.clone()); }
         match &self.token {
             Some(t) => r.bearer_auth(t),
             None => r,
         }
+    }
+
+    async fn direct(&self) -> bool {
+        if !self.probe { return true; }
+        let mut route = self.route.lock().await;
+        if let Some(cached) = route.as_ref().filter(|r| r.checked.elapsed() < Duration::from_secs(15)) { return cached.direct; }
+        // This endpoint passes through the Access gate but requires no account
+        // token. /info, /healthz and a generic 401 cannot prove gate admission.
+        let probe = async {
+            let mut response = self.http.get(format!("{}/v1/connection", self.base)).timeout(Duration::from_secs(2)).send().await.ok()?;
+            if response.status() != StatusCode::OK { return None; }
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.ok()? {
+                if bytes.len() + chunk.len() > 8192 { return None; }
+                bytes.extend_from_slice(&chunk);
+            }
+            let value: Value = serde_json::from_slice(&bytes).ok()?;
+            (value["name"] == "AI Harness" && value["connection_probe"] == 1).then_some(value["tailscale"].as_bool().unwrap_or(false))
+        }.await;
+        *route = Some(Route { checked: Instant::now(), direct: probe.is_some(), tailscale: probe == Some(true) });
+        probe.is_some()
+    }
+
+    pub async fn connection_label(&self) -> &'static str {
+        self.direct().await;
+        match self.route.lock().await.as_ref() {
+            Some(Route { direct: true, tailscale: true, .. }) => "Tailscale",
+            Some(Route { direct: true, .. }) => "Direct",
+            _ if !self.access_headers.is_empty() => "Cloudflare Access",
+            _ => "Configured connection",
+        }
+    }
+
+    /// Replay only read requests, once, after re-probing a changed route. POST,
+    /// PATCH and DELETE are never replayed, including idempotency-keyed sends.
+    /// A gate-looking response (401/403/redirect) invalidates the cached route
+    /// and re-probes; if the selected direct/configured route changed, a
+    /// recoverable error explains the connection change so the caller can retry.
+    async fn send(&self, http: &reqwest::Client, request: reqwest::RequestBuilder, read: bool) -> anyhow::Result<reqwest::Response> {
+        // Capture the route the request was resolved with, without holding the
+        // mutex across the network call.
+        let original_direct = if self.probe { self.direct().await } else { true };
+        let retry = if read { request.try_clone() } else { None };
+        let response = request.send().await;
+        let gate = match &response {
+            Ok(r) => r.status().is_redirection() || matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
+            Err(_) => false,
+        };
+        if gate && self.probe {
+            *self.route.lock().await = None;
+            let direct = self.direct().await;
+            if direct != original_direct {
+                if let Some(retry) = retry {
+                    let mut request = retry.build()?;
+                    request.headers_mut().remove("CF-Access-Client-Id");
+                    request.headers_mut().remove("CF-Access-Client-Secret");
+                    if !direct { request.headers_mut().extend(self.access_headers.clone()); }
+                    return http.execute(request).await.map_err(|e| connect_error(&self.base, e));
+                }
+                bail!("the connection changed while sending (direct route {}); retry the request", if direct { "now available" } else { "no longer available" });
+            }
+        }
+        response.map_err(|e| connect_error(&self.base, e))
     }
 
     pub async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> anyhow::Result<Value> {
@@ -131,11 +211,12 @@ impl Client {
     }
 
     pub async fn call_timeout(&self, method: Method, path: &str, body: Option<&Value>, timeout: Duration) -> anyhow::Result<Value> {
-        let mut r = self.req(&self.http, method, path).timeout(timeout);
+        let read = method == Method::GET;
+        let mut r = self.req(&self.http, method, path).await.timeout(timeout);
         if let Some(b) = body {
             r = r.json(b);
         }
-        let resp = r.send().await.map_err(|e| connect_error(&self.base, e))?;
+        let resp = self.send(&self.http, r, read).await?;
         let resp = check(resp).await?;
         if resp.status() == StatusCode::NO_CONTENT {
             return Ok(Value::Null);
@@ -145,7 +226,8 @@ impl Client {
     }
 
     pub async fn download(&self, path: &str, limit: usize) -> anyhow::Result<Vec<u8>> {
-        let mut resp=check(self.req(&self.http,Method::GET,path).send().await.map_err(|e|connect_error(&self.base,e))?).await?;
+        let req = self.req(&self.http,Method::GET,path).await;
+        let mut resp=check(self.send(&self.http, req, true).await?).await?;
         let mut bytes=Vec::new();
         while let Some(chunk)=resp.chunk().await? {
             if chunk.len()>limit.saturating_sub(bytes.len()) { bail!("download exceeds the size limit"); }
@@ -156,14 +238,15 @@ impl Client {
 
     /// Like [`Client::call`] with extra headers (e.g. `Idempotency-Key`).
     pub async fn call_with_headers(&self, method: Method, path: &str, body: Option<&Value>, extra: &[(&str, String)]) -> anyhow::Result<Value> {
-        let mut r = self.req(&self.http, method, path);
+        let read = method == Method::GET;
+        let mut r = self.req(&self.http, method, path).await;
         for (k, v) in extra {
             r = r.header(*k, v);
         }
         if let Some(b) = body {
             r = r.json(b);
         }
-        let resp = r.send().await.map_err(|e| connect_error(&self.base, e))?;
+        let resp = self.send(&self.http, r, read).await?;
         let resp = check(resp).await?;
         let text = resp.text().await?;
         if text.is_empty() { Ok(Value::Null) } else { serde_json::from_str(&text).context("the server sent something that is not JSON") }
@@ -181,13 +264,11 @@ impl Client {
 
     /// POST a raw body (for example a multipart form) and parse the JSON reply.
     pub async fn post_raw(&self, path: &str, content_type: String, body: Vec<u8>) -> anyhow::Result<Value> {
-        let resp = self
-            .req(&self.http, Method::POST, path)
+        let req = self
+            .req(&self.http, Method::POST, path).await
             .header(header::CONTENT_TYPE, content_type)
-            .body(body)
-            .send()
-            .await
-            .map_err(|e| connect_error(&self.base, e))?;
+            .body(body);
+        let resp = self.send(&self.http, req, false).await?;
         let resp = check(resp).await?;
         if resp.status() == StatusCode::NO_CONTENT {
             return Ok(Value::Null);
@@ -198,7 +279,8 @@ impl Client {
 
     /// GET raw bytes as a stream after the usual error checks (file downloads).
     pub async fn get_raw(&self, path: &str) -> anyhow::Result<reqwest::Response> {
-        let resp = self.req(&self.http, Method::GET, path).send().await.map_err(|e| connect_error(&self.base, e))?;
+        let req = self.req(&self.http, Method::GET, path).await;
+        let resp = self.send(&self.http, req, true).await?;
         check(resp).await
     }
 
@@ -210,14 +292,15 @@ impl Client {
         body: Option<&Value>,
         extra: &[(&str, String)],
     ) -> anyhow::Result<impl Stream<Item = anyhow::Result<Event>> + Unpin + use<>> {
-        let mut r = self.req(&self.stream_http, method, path).header(header::ACCEPT, "text/event-stream");
+        let read = method == Method::GET;
+        let mut r = self.req(&self.stream_http, method, path).await.header(header::ACCEPT, "text/event-stream");
         for (k, v) in extra {
             r = r.header(*k, v);
         }
         if let Some(b) = body {
             r = r.json(b);
         }
-        let resp = r.send().await.map_err(|e| connect_error(&self.base, e))?;
+        let resp = self.send(&self.stream_http, r, read).await?;
         let resp = check(resp).await?;
         Ok(Box::pin(resp.bytes_stream().eventsource().map(|ev| {
             let ev = ev.map_err(|e| anyhow::anyhow!("stream interrupted: {e}"))?;

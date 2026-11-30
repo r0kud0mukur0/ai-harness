@@ -352,13 +352,16 @@ export class Chat {
   async stop() {
     if (!this.streaming) return;
     if (this.runId) {
+      const runId = this.runId, token = this.streamToken;
       try {
-        await request(`/v1/runs/${this.runId}/cancel`, { method: 'POST' });
+        await request(`/v1/runs/${runId}/cancel`, { method: 'POST' });
       } catch (error) {
-        if (error.status !== 409) toast(error.message || "Can't reach the server");
+        if (token !== this.streamToken || error.name === 'AbortError') return;
+        if (error.status !== 409) { toast(error.message || "Can't reach the server"); return; }
       }
+      if (token !== this.streamToken || runId !== this.runId) return;
       window.setTimeout(() => {
-        if (this.streaming) {
+        if (this.streaming && token === this.streamToken && runId === this.runId) {
           this.abortStream();
           const message = this.currentAssistant();
           if (message) message.status = 'cancelled';

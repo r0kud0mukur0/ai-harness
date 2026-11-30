@@ -65,7 +65,7 @@ async fn call_tool(
     let raw = args.to_string();
     let cancel = run.cancel_token();
     let out = tokio::select! {
-        r = agent::run_tool(st, run, owner, run_id, ctx, call, name, &raw) => r,
+        r = agent::run_tool(st, run, owner, run_id, ctx, call, name, &raw, None) => r,
         _ = cancel.cancelled() => Err(anyhow!("stopped")),
     };
     let (ok, text) = match &out {
@@ -146,6 +146,14 @@ pub async fn list(tx: &mut Tx, limit: i64) -> sqlx::Result<Vec<ShipRequest>> {
 
 pub async fn get(tx: &mut Tx, id: Uuid) -> sqlx::Result<ShipRequest> {
     sqlx::query_as(&format!("SELECT {COLS} FROM ship_requests WHERE id = $1"))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+}
+
+/// Serialize review/claim with edits, then inspect the current owned row.
+pub async fn get_for_update(tx: &mut Tx, id: Uuid) -> sqlx::Result<ShipRequest> {
+    sqlx::query_as(&format!("SELECT {COLS} FROM ship_requests WHERE id = $1 FOR UPDATE"))
         .bind(id)
         .fetch_one(&mut **tx)
         .await
@@ -314,10 +322,19 @@ fn section<'a>(secs: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 // ---------- prepare ----------
 
-fn gather_script(base: Option<&str>) -> String {
-    // `;` (never `&&`) so every section runs on cmd.exe, PowerShell 5.1 and sh,
-    // even when an earlier probe fails. Markers make the output parseable.
-    let probe = |name: &str, cmd: &str| format!("echo {MARK}{name} === ; {cmd}");
+fn shell_separator(shell: &str) -> &'static str {
+    if shell.eq_ignore_ascii_case("cmd") || shell.eq_ignore_ascii_case("cmd.exe") { " & " } else { " ; " }
+}
+
+fn verify_script(shell: &str) -> String {
+    format!("git rev-parse HEAD{}git rev-parse --abbrev-ref HEAD", shell_separator(shell))
+}
+
+fn gather_script(base: Option<&str>, shell: &str) -> String {
+    // Continue after failed probes on the workspace's actual shell. cmd.exe
+    // uses '&'; PowerShell and sh use ';'. Markers keep results parseable.
+    let separator = shell_separator(shell);
+    let probe = |name: &str, cmd: &str| format!("echo {MARK}{name} ==={separator}{cmd}");
     let mut parts = vec![
         probe("rev", "git rev-parse HEAD"),
         probe("branch", "git rev-parse --abbrev-ref HEAD"),
@@ -331,7 +348,7 @@ fn gather_script(base: Option<&str>) -> String {
         parts.push(probe("diffstat", &format!("git diff --stat {b}...HEAD")));
         parts.push(probe("diff", &format!("git diff {b}...HEAD")));
     }
-    parts.join(" ; ")
+    parts.join(separator)
 }
 
 fn draft_title(log: &str, head_branch: &str) -> String {
@@ -419,7 +436,7 @@ async fn prepare_inner(st: &AppState, owner: Uuid, id: Uuid) -> anyhow::Result<(
         }
 
         // Phase 1: repository state (base auto-detected when not pinned).
-        let gathered = tool!("ship_gather_1", "run_shell", json!({ "command": gather_script(None), "timeout_s": 120 }))
+        let gathered = tool!("ship_gather_1", "run_shell", json!({ "command": gather_script(None, &session.shell), "timeout_s": 120 }))
             .map(|o| o.text)?;
         let secs = sections(&gathered);
         let rev = section(&secs, "rev").map(str::to_string);
@@ -443,7 +460,7 @@ async fn prepare_inner(st: &AppState, owner: Uuid, id: Uuid) -> anyhow::Result<(
         }
 
         // Phase 2: the reviewed change set, then the user-chosen checks.
-        let gathered = tool!("ship_gather_2", "run_shell", json!({ "command": gather_script(Some(&base)), "timeout_s": 180 }))
+        let gathered = tool!("ship_gather_2", "run_shell", json!({ "command": gather_script(Some(&base), &session.shell), "timeout_s": 180 }))
             .map(|o| o.text)?;
         let secs = sections(&gathered);
         let log = section(&secs, "log").unwrap_or("").to_string();
@@ -676,7 +693,7 @@ async fn publish_inner(st: &AppState, owner: Uuid, id: Uuid, expected_head: &str
     }
 
     // Re-check the workspace: publishing is bound to the reviewed revision.
-    let verify: anyhow::Result<ToolOutput> = tool!("ship_verify", "run_shell", json!({ "command": "git rev-parse HEAD ; git rev-parse --abbrev-ref HEAD", "timeout_s": 60 }));
+    let verify: anyhow::Result<ToolOutput> = tool!("ship_verify", "run_shell", json!({ "command": verify_script(&session.shell), "timeout_s": 60 }));
     let verify = match verify {
         Ok(o) => o.text,
         Err(e) if e.to_string() == "stopped" => done!(End::Cancelled, Some("stopped".into())),
@@ -806,6 +823,18 @@ pub async fn set_monitor(tx: &mut Tx, id: Uuid, monitor: Option<&Value>) -> sqlx
     Ok(())
 }
 
+/// A poll owns only the state it read. A user stop/restart (or a newer claim)
+/// invalidates its result, including any notification derived from it.
+async fn finish_monitor_poll(tx: &mut Tx, id: Uuid, previous: &Value, next: &Value) -> sqlx::Result<bool> {
+    Ok(sqlx::query("UPDATE ship_requests SET monitor = $3, updated_at = now() WHERE id = $1 AND monitor = $2")
+        .bind(id)
+        .bind(previous)
+        .bind(next)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected() > 0)
+}
+
 /// Scheduler hook: claim due monitors (bounded cadence), then poll each.
 /// `now` is injectable so tests control the clock.
 pub async fn poll_due(st: &AppState, now: DateTime<Utc>) -> anyhow::Result<usize> {
@@ -911,11 +940,12 @@ async fn poll_one(st: &AppState, owner: Uuid, id: Uuid, now: DateTime<Utc>) -> a
         let (st, monitor, title) = (st.clone(), monitor.clone(), title.clone());
         async move {
             let mut tx = db::tenant_tx(&st.db, owner).await?;
-            let mut m = monitor;
+            let mut m = monitor.clone();
             m["enabled"] = json!(false);
             m["last_error"] = json!(reason);
-            set_monitor(&mut tx, id, Some(&m)).await?;
+            let current = finish_monitor_poll(&mut tx, id, &monitor, &m).await?;
             tx.commit().await?;
+            if !current { return Ok(()); }
             inbox::deliver(
                 &st,
                 owner,
@@ -940,9 +970,9 @@ async fn poll_one(st: &AppState, owner: Uuid, id: Uuid, now: DateTime<Utc>) -> a
     if !st.agents.online(session.id) {
         // Disconnected target: report in status, keep the bounded retries until expiry.
         let mut tx = db::tenant_tx(&st.db, owner).await?;
-        let mut m = monitor;
+        let mut m = monitor.clone();
         m["last_error"] = json!(format!("the workspace {} is offline", session.host));
-        set_monitor(&mut tx, id, Some(&m)).await?;
+        finish_monitor_poll(&mut tx, id, &monitor, &m).await?;
         tx.commit().await?;
         return Ok(());
     }
@@ -956,8 +986,15 @@ async fn poll_one(st: &AppState, owner: Uuid, id: Uuid, now: DateTime<Utc>) -> a
     }
     let run_id = new_id();
     let run = st.runs.insert_detached(run_id, owner, session.conversation_id);
-    let out = agent::dispatch(st, &run, owner, run_id, &session, "ship_poll", "run_shell", json!({ "command": cmd, "timeout_s": 60 })).await;
-    run.emit("run.ended", json!({ "status": "done", "conversation_id": session.conversation_id }));
+    let cancel = run.cancel_token();
+    let out = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(anyhow!("stopped")),
+        result = agent::dispatch(st, &run, owner, run_id, &session, "ship_poll", "run_shell", json!({ "command": cmd, "timeout_s": 60 })) => result,
+    };
+    let status = if cancel.is_cancelled() { "cancelled" } else if out.is_ok() { "done" } else { "failed" };
+    run.emit("run.ended", json!({ "status": status, "conversation_id": session.conversation_id }));
+    if cancel.is_cancelled() { return Ok(()); }
     let text = match out {
         Ok(o) => o.text,
         Err(e) => {
@@ -971,9 +1008,9 @@ async fn poll_one(st: &AppState, owner: Uuid, id: Uuid, now: DateTime<Utc>) -> a
                 return stop("gh lost its authentication in the workspace; run `gh auth login` there and start monitoring again".to_string()).await;
             }
             let mut tx = db::tenant_tx(&st.db, owner).await?;
-            let mut m = monitor;
+            let mut m = monitor.clone();
             m["last_error"] = json!(msg.lines().next().unwrap_or("poll failed").chars().take(300).collect::<String>());
-            set_monitor(&mut tx, id, Some(&m)).await?;
+            finish_monitor_poll(&mut tx, id, &monitor, &m).await?;
             tx.commit().await?;
             return Ok(());
         }
@@ -987,8 +1024,9 @@ async fn poll_one(st: &AppState, owner: Uuid, id: Uuid, now: DateTime<Utc>) -> a
     let mut m = monitor.clone();
     m["last_seen"] = json!({ "state": seen.state, "checks": seen.checks, "review": seen.review });
     m["last_error"] = Value::Null;
-    set_monitor(&mut tx, id, Some(&m)).await?;
+    let current = finish_monitor_poll(&mut tx, id, &monitor, &m).await?;
     tx.commit().await?;
+    if !current { return Ok(()); }
 
     // Notify only a NEW actionable change; the first poll just sets the baseline.
     let actionable: Option<String> = match &prev {

@@ -53,14 +53,10 @@
 
     <div id="shell" class="shell" hidden>
       <aside id="sidebar" class="sidebar" aria-label="Chats">
+        <button id="close-drawer" class="btn drawer-close" type="button">Close sidebar</button>
         <div class="sidebar-top">
           <button id="new-chat" class="btn new-chat" type="button">
             <span aria-hidden="true">+</span> New chat
-          </button>
-          <button id="knowledge-btn" class="icon-btn" type="button" aria-label="Knowledge" title="Knowledge">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path>
-            </svg>
           </button>
           <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -70,20 +66,30 @@
           </button>
         </div>
         <div class="sidebar-nav">
-          <button id="inbox-btn" class="nav-btn" type="button">
-            <span>Inbox</span>
-            <span id="inbox-badge" class="nav-badge" hidden>0</span>
-          </button>
-          <button id="jobs-btn" class="nav-btn" type="button"><span>Jobs</span></button>
-          <button id="ship-btn" class="nav-btn" type="button"><span>Ship</span></button>
-          <button id="plan-btn" class="nav-btn" type="button"><span>Plan</span></button>
-          <button id="captures-btn" class="nav-btn" type="button"><span>Captures</span></button>
-          <button id="mcp-btn" class="nav-btn" type="button"><span>Connectors & requests</span></button>
-          <button id="activity-btn" class="nav-btn" type="button"><span>Activity</span></button>
+          <button id="inbox-btn" class="nav-btn" type="button"><span>Inbox</span><span id="inbox-badge" class="nav-badge" hidden>0</span></button>
         </div>
-
-        <button id="artifacts-btn" class="btn artifacts-entry" type="button">Artifacts</button>
-        <button id="meetings-btn" class="btn meetings-button" type="button">Meetings</button>
+        <details class="workspace-nav">
+          <summary>Workspace</summary>
+          <p class="muted small">Your plans, documents and shared work.</p>
+          <div class="workspace-links">
+            <button id="projects-btn" class="nav-btn" type="button">Projects</button>
+            <button id="artifacts-btn" class="nav-btn" type="button">Artifacts</button>
+            <button id="meetings-btn" class="nav-btn" type="button">Meetings</button>
+            <button id="plan-btn" class="nav-btn" type="button">Plan</button>
+            <button id="captures-btn" class="nav-btn" type="button">Captures</button>
+            <button id="knowledge-btn" class="nav-btn" type="button">Knowledge</button>
+            <button id="jobs-btn" class="nav-btn" type="button">Scheduled jobs</button>
+            <button id="activity-btn" class="nav-btn" type="button">Activity</button>
+          </div>
+          <details class="workspace-advanced">
+            <summary>Advanced tools</summary>
+            <div class="workspace-links">
+              <button id="mcp-btn" class="nav-btn" type="button">Connectors & requests</button>
+              <button id="ship-btn" class="nav-btn" type="button">Publish changes</button>
+            </div>
+            <p class="muted small">Connected coding workspaces appear below when available. Their commands run on the connected computer.</p>
+          </details>
+        </details>
         <div class="search-wrap">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="7"></circle>
@@ -128,7 +134,7 @@
         <div id="empty-state" class="empty-state">
           <img src="/icon.svg" alt="" width="44" height="44">
           <h2>What's on your mind?</h2>
-          <p>Ask anything. AI Harness can search the web, read pages and your documents, and run tools in its sandbox. Drop a file here to ask about it.</p>
+          <p>Ask a question, work on a project, or attach a file.</p>
         </div>
 
         <div class="composer-wrap">

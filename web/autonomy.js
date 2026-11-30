@@ -2,6 +2,7 @@
 
 import { request } from './api.js';
 import { h, toast, openModal, confirmDialog, debounce } from './ui.js';
+import { scheduleFields } from './schedule-form.js';
 
 /** Date and time, short (job times matter to the minute, unlike conversation dates). */
 function when(value) {
@@ -77,10 +78,12 @@ export function openInbox({ onOpenConversation, onUnreadChanged } = {}) {
       unreadBtn = h('button', { class: 'link-btn', type: 'button', text: 'Mark unread' });
       actions.append(unreadBtn);
     }
-    const node = h('div', { class: 'settings-row', style: 'display: block; padding: 10px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.06); cursor: pointer;' }, head, bodyNode, actions);
+    const node = h('div', { class: 'settings-row', style: 'display: block; padding: 10px 0; border-bottom: 1px solid var(--border);' }, head, bodyNode, actions);
+    const open = h('button', { class: 'btn', type: 'button', text: item.conversation_id ? 'Open conversation' : 'Mark read' });
+    actions.prepend(open);
 
-    node.addEventListener('click', async (event) => {
-      if (event.target.closest('button')) return;
+    open.addEventListener('click', async () => {
+      open.disabled = true;
       let nextItem = item;
       try {
         const result = await request(`/v1/inbox/${item.id}`, { method: 'PATCH', body: { read: true } });
@@ -88,6 +91,7 @@ export function openInbox({ onOpenConversation, onUnreadChanged } = {}) {
         nextItem = result?.item || { ...item, read_at: item.read_at || new Date().toISOString() };
       } catch (error) {
         toast(error.message || "Can't reach the server");
+        open.disabled = false;
       }
       if (item.conversation_id) {
         onOpenConversation?.(item.conversation_id);
@@ -166,20 +170,15 @@ export function openInbox({ onOpenConversation, onUnreadChanged } = {}) {
 }
 
 export function openJobs({ user, onOpenConversation } = {}) {
-  const modal = openModal({ title: 'Jobs', wide: true });
+  const controller = new AbortController();
+  const modal = openModal({ title: 'Scheduled jobs', wide: true, onClose: () => controller.abort() });
   const body = modal.body;
   const defaultTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const placeholders = {
-    cron: '0 7 * * *',
-    interval: '6h',
-    once: '2026-12-01T09:00',
-    rrule: 'FREQ=WEEKLY;BYDAY=MO;BYHOUR=8;BYMINUTE=0',
-  };
   let defaults = { job: {}, subagent: {}, tz: defaultTz };
   let editing = null;
 
   const statusSection = h('section', { class: 'settings-section' },
-    h('h3', { text: 'Autonomy status' }),
+    h('h3', { text: 'Background work' }),
     h('p', { class: 'muted small', text: 'Loading…' }),
   );
   const jobsSection = h('section', { class: 'settings-section' },
@@ -187,19 +186,13 @@ export function openJobs({ user, onOpenConversation } = {}) {
     h('p', { class: 'muted small', text: 'Loading…' }),
   );
   const formSection = h('section', { class: 'settings-section' }, h('h3', { text: 'New job' }));
-  body.append(statusSection, jobsSection, formSection);
+  const userControls = h('div');
+  body.append(jobsSection, formSection,
+    h('details', { class: 'settings-section' }, h('summary', { text: 'Manage scheduled work' }), userControls),
+    h('details', { class: 'settings-section' }, h('summary', { text: 'Advanced: usage limits and administration' }), statusSection));
 
   const nameInput = h('input', { type: 'text', required: true, maxlength: '120', autocomplete: 'off' });
-  const kindSelect = h('select', {});
-  for (const [value, label] of [
-    ['cron', 'Cron'],
-    ['interval', 'Every…'],
-    ['once', 'Once'],
-    ['rrule', 'Calendar rule (RRULE)'],
-  ]) {
-    kindSelect.append(h('option', { value, text: label }));
-  }
-  const exprInput = h('input', { type: 'text', required: true, autocomplete: 'off', placeholder: placeholders.cron });
+  const schedule = scheduleFields(() => runPreview());
   const tzInput = h('input', { type: 'text', autocomplete: 'off' });
   tzInput.value = defaultTz;
   const preview = h('div', { class: 'muted small', style: 'margin-top: 4px;' });
@@ -220,14 +213,13 @@ export function openJobs({ user, onOpenConversation } = {}) {
 
   const form = h('form', { class: 'settings-form' },
     h('label', { class: 'field' }, h('span', { text: 'Name' }), nameInput),
-    h('label', { class: 'field' }, h('span', { text: 'When' }), kindSelect),
-    h('label', { class: 'field' }, h('span', { text: 'Expression' }), exprInput),
+    schedule.element,
     h('label', { class: 'field' }, h('span', { text: 'Time zone' }), tzInput),
     preview,
-    h('label', { class: 'field' }, h('span', { text: 'Prompt' }), promptInput),
+    h('label', { class: 'field' }, h('span', { text: 'What should Harness do?' }), promptInput),
     h('label', { class: 'toggle' }, notifyInput, 'Notify my phone'),
     h('details', {},
-      h('summary', { text: 'Budget' }),
+      h('summary', { text: 'Advanced: work limits' }),
       h('label', { class: 'field' }, h('span', { text: 'Max steps' }), maxSteps),
       h('label', { class: 'field' }, h('span', { text: 'Max tokens' }), maxTokens),
       h('label', { class: 'field' }, h('span', { text: 'Max seconds' }), maxSeconds),
@@ -251,39 +243,30 @@ export function openJobs({ user, onOpenConversation } = {}) {
     maxSeconds.placeholder = job.max_seconds != null ? String(job.max_seconds) : '';
   }
 
-  const runPreview = debounce(async () => {
-    const expr = exprInput.value.trim();
-    if (!expr) {
-      preview.textContent = '';
-      return;
-    }
+  let previewVersion = 0;
+  const previewRequest = debounce(async turn => {
+    if (controller.signal.aborted) return;
     try {
       const result = await request('/v1/schedules/preview', {
         method: 'POST',
-        body: { kind: kindSelect.value, expr, tz: tzInput.value.trim() },
+        body: { ...schedule.get(), tz: tzInput.value.trim() },
+        signal: controller.signal,
       });
+      if (turn !== previewVersion) return;
       const next = Array.isArray(result?.next_local) ? result.next_local : [];
       preview.textContent = next.length ? `Next runs: ${next.join(' · ')}` : '';
-      formError.textContent = '';
     } catch (error) {
-      preview.textContent = '';
-      formError.textContent = error.message || "Can't reach the server";
+      if (turn !== previewVersion || error.name === 'AbortError') return;
+      preview.textContent = error.message || 'Could not preview this schedule. Try again after reconnecting.';
     }
   }, 400);
-
-  kindSelect.addEventListener('change', () => {
-    exprInput.placeholder = placeholders[kindSelect.value] || '';
-    runPreview();
-  });
-  exprInput.addEventListener('input', runPreview);
+  function runPreview() { previewRequest(++previewVersion); }
   tzInput.addEventListener('input', runPreview);
 
   function startEdit(job) {
     editing = job;
     nameInput.value = job.name || '';
-    kindSelect.value = job.kind || 'cron';
-    exprInput.value = job.expr || '';
-    exprInput.placeholder = placeholders[kindSelect.value] || '';
+    schedule.set(job);
     tzInput.value = job.tz || defaultTz;
     promptInput.value = job.prompt || '';
     notifyInput.checked = job.notify !== false;
@@ -301,9 +284,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
   function resetForm() {
     editing = null;
     form.reset();
-    kindSelect.value = 'cron';
-    exprInput.value = '';
-    exprInput.placeholder = placeholders.cron;
+    schedule.reset();
     tzInput.value = defaultTz;
     promptInput.value = '';
     notifyInput.checked = true;
@@ -315,22 +296,23 @@ export function openJobs({ user, onOpenConversation } = {}) {
     cancelBtn.hidden = true;
     formError.textContent = '';
     preview.textContent = '';
+    runPreview();
   }
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     formError.textContent = '';
     const name = nameInput.value.trim();
-    const expr = exprInput.value.trim();
+    let timing;
+    try { timing = schedule.get(); } catch (error) { formError.textContent = error.message; return; }
     const prompt = promptInput.value.trim();
-    if (!name || !expr || !prompt) {
-      formError.textContent = 'Name, expression and prompt are required.';
+    if (!name || !prompt) {
+      formError.textContent = 'Enter a name and what you want Harness to do.';
       return;
     }
     const payload = {
       name,
-      kind: kindSelect.value,
-      expr,
+      ...timing,
       tz: tzInput.value.trim(),
       prompt,
       notify: notifyInput.checked,
@@ -385,15 +367,15 @@ export function openJobs({ user, onOpenConversation } = {}) {
     const row = h('div', { class: 'settings-row' }, h('span', { class: 'label', text: 'Server-wide' }));
     const pauseAll = h('button', { class: 'btn', type: 'button', text: 'Pause all' });
     const resumeAll = h('button', { class: 'btn', type: 'button', text: 'Resume all' });
-    const killAll = h('button', { class: 'btn danger', type: 'button', text: 'Kill all' });
+    const killAll = h('button', { class: 'btn danger', type: 'button', text: 'Stop work for every user' });
     row.append(pauseAll, resumeAll, killAll);
 
     const run = async (action, button) => {
       if (action === 'kill') {
         const ok = await confirmDialog({
-          title: 'Kill all?',
+          title: 'Stop work for every user?',
           message: 'Cancels every running reply and job for every user, pauses jobs server-wide, and stops all sandboxes.',
-          confirmLabel: 'Kill all',
+          confirmLabel: 'Stop every user’s work',
           danger: true,
         });
         if (!ok) return;
@@ -430,8 +412,8 @@ export function openJobs({ user, onOpenConversation } = {}) {
     const runsToday = autonomy.runs_today ?? 0;
     const dailyRuns = autonomy.daily_runs ?? 0;
 
-    const pauseBtn = h('button', { class: 'btn', type: 'button', text: paused ? 'Resume' : 'Pause' });
-    const stopBtn = h('button', { class: 'btn danger', type: 'button', text: 'Stop everything' });
+    const pauseBtn = h('button', { class: 'btn', type: 'button', text: paused ? 'Resume my jobs' : 'Pause my jobs' });
+    const stopBtn = h('button', { class: 'btn danger', type: 'button', text: 'Stop my work' });
 
     pauseBtn.addEventListener('click', async () => {
       pauseBtn.disabled = true;
@@ -451,9 +433,9 @@ export function openJobs({ user, onOpenConversation } = {}) {
 
     stopBtn.addEventListener('click', async () => {
       const ok = await confirmDialog({
-        title: 'Stop everything?',
-        message: 'Cancels every running reply and job, pauses jobs, and stops your sandbox.',
-        confirmLabel: 'Stop everything',
+        title: 'Stop all of your current work?',
+        message: 'Cancels your running replies and jobs, pauses your jobs, and stops your sandbox. Other users are unaffected.',
+        confirmLabel: 'Stop my work',
         danger: true,
       });
       if (!ok) return;
@@ -471,7 +453,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
     });
 
     const children = [
-      h('h3', { text: 'Autonomy status' }),
+      h('h3', { text: 'Background work' }),
       h('div', { class: 'settings-row' },
         h('span', { class: 'label', text: paused ? 'Paused' : 'Running' }),
         h('span', { class: 'value', text: paused ? 'Jobs are paused' : 'Jobs are running' }),
@@ -484,13 +466,13 @@ export function openJobs({ user, onOpenConversation } = {}) {
         h('span', { class: 'label', text: 'Runs today' }),
         h('span', { class: 'value', text: `${runsToday} / ${dailyRuns}` }),
       ),
-      h('div', { class: 'settings-row' }, pauseBtn, stopBtn),
     ];
     if (globalPaused) {
       children.push(h('p', { class: 'muted small', text: 'Paused server-wide by an admin' }));
     }
-    if (user?.role === 'admin') children.push(adminRow());
+    if (user?.role === 'admin') children.push(h('details', {}, h('summary', { text: 'Administrator controls — affects every user' }), adminRow()));
     statusSection.replaceChildren(...children);
+    userControls.replaceChildren(h('p', { class: 'muted small', text: paused ? 'Your scheduled jobs are paused.' : 'Controls below affect only your account.' }), h('div', { class: 'settings-row' }, pauseBtn, stopBtn));
   }
 
   async function loadJobs() {
@@ -525,11 +507,10 @@ export function openJobs({ user, onOpenConversation } = {}) {
     const text = `${when(run.started_at)} · ${run.status || '—'} · ${tokens} tokens · ${seconds}s${run.error ? ` · ${run.error}` : ''}`;
     const node = h('div', { class: 'muted small', style: 'padding: 4px 0;', text });
     if (run.conversation_id) {
-      node.style.cursor = 'pointer';
-      node.addEventListener('click', () => {
+      node.append(h('button', { class: 'btn', type: 'button', text: 'Open conversation', onclick: () => {
         onOpenConversation?.(run.conversation_id);
         modal.close();
-      });
+      } }));
     }
     return node;
   }
@@ -631,6 +612,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
 
   loadStatus();
   loadJobs();
+  runPreview();
   return modal;
 }
 

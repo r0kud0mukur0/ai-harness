@@ -45,6 +45,7 @@ mod sandboxes;
 mod settings;
 mod sharing;
 mod ship;
+mod projects;
 mod store;
 mod tailscale;
 mod tls;

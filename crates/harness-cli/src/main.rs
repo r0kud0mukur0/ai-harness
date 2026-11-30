@@ -21,11 +21,13 @@ mod library;
 mod access;
 mod meetings;
 mod ship;
+mod workspace;
+mod projects;
 
 use std::io::{IsTerminal, Read, Write};
 
 use anyhow::{Context, bail};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use futures::StreamExt;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -39,7 +41,7 @@ use terminal::{BOLD, DIM, RESET};
     after_help = "Start: harness-cli login, then harness-cli chat\nSend once: harness-cli chat Explain this change\nPipe input: git diff | harness-cli chat Review this diff\n\nChat and agent replies go to stdout. Prompts, thinking, tools and approvals go to stderr.\nRedirect either output stream or set NO_COLOR to disable terminal styling.")]
 struct Cli {
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -57,6 +59,11 @@ enum Sessions {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Open the shared interactive workspace (terminal required).
+    Ui {
+        #[arg(long)]
+        conv: Option<String>,
+    },
     /// Scheduled jobs: create, update, preview, run, pause and history.
     Job { #[command(subcommand)] command: autonomy::Job, #[arg(long, global=true)] json: bool },
     /// Inbox notifications and read state.
@@ -97,6 +104,8 @@ enum Cmd {
     Share { #[command(subcommand)] command: access::ShareCmd, #[arg(long, global=true)] json: bool },
     /// Admin audit log.
     Audit { #[command(subcommand)] command: access::AuditCmd, #[arg(long, global=true)] json: bool },
+    /// Projects: list, create, get, rename, archive, restore, chats, map and impact.
+    Projects { #[command(subcommand)] command: projects::Projects, #[arg(long, global=true)] json: bool },
     /// Native artifact commands: documents, boards, sheets, charts, sharing and history
     Artifact {
         #[command(subcommand)] command: artifacts::Command,
@@ -227,8 +236,14 @@ async fn main() {
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
+    let command = match cli.cmd {
+        Some(command) => command,
+        None if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => Cmd::Ui { conv: None },
+        None => { Cli::command().print_help()?; println!(); return Ok(()); }
+    };
     let mut cfg = Config::load()?;
-    match cli.cmd {
+    match command {
+        Cmd::Ui { conv } => workspace::run(&signed_in(&cfg)?, &cfg, conv).await,
         Cmd::Job { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Job { command }, json).await,
         Cmd::Inbox { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Inbox { command }, json).await,
         Cmd::Autonomy { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Autonomy { command }, json).await,
@@ -248,6 +263,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Grant { command, json } => access::run_grant(&signed_in(&cfg)?, access::GrantArgs { command }, json).await,
         Cmd::Share { command, json } => access::run_share(&signed_in(&cfg)?, access::ShareArgs { command }, json).await,
         Cmd::Audit { command, json } => access::run_audit(&signed_in(&cfg)?, access::AuditArgs { command }, json).await,
+        Cmd::Projects { command, json } => projects::run(&signed_in(&cfg)?, command, json).await.map_err(|e| anyhow::anyhow!("{}", terminal::visible(&format!("{e:#}")))),
         Cmd::Artifact { command, json } => artifacts::run(&signed_in(&cfg)?, command, json).await,
         Cmd::Activity { command, json } => activity::run(&signed_in(&cfg)?, command, json).await,
         Cmd::Folder { command, json } => library::run(&signed_in(&cfg)?, library::Command::Folder(command), json).await,
@@ -563,6 +579,7 @@ async fn login(cfg: &mut Config, server: Option<String>, email: Option<String>, 
     cfg.email = Some(email);
     cfg.save()?;
     println!("signed in as {} on {}", s(&r["user"]["name"]), cfg.server());
+    println!("Run harness-cli to open your workspace.");
     Ok(())
 }
 

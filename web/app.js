@@ -1,3 +1,4 @@
+import { openProjects } from './projects.js';
 import { request, getToken, setToken, clearToken, onUnauthorized } from './api.js';
 import { Chat } from './chat.js';
 import { Sidebar } from './sidebar.js';
@@ -8,7 +9,7 @@ import { openInbox, openJobs, startInboxBadge } from './autonomy.js';
 import { openShip } from './ship.js';
 import { openKnowledge } from './knowledge.js';
 import { startLearningEvents } from './learning.js';
-import { toast, browserName, FALLBACK_MODELS, h } from './ui.js';
+import { toast, browserName, FALLBACK_MODELS, h, closeAllModals } from './ui.js';
 import { googleAvailable, startGoogleSignIn, completeGoogleSignIn } from './oauth.js';
 import { openAdmin } from './admin.js';
 import { openLibrary, loadPresets } from './library.js';
@@ -51,6 +52,8 @@ const authGoogleButton = document.getElementById('auth-google-btn');
 const presetSelect = document.getElementById('preset-select');
 
 let user = null;
+let sessionToken = getToken();
+let sessionVersion = 0;
 let authMode = 'signin';
 let authBusy = false;
 let artifactsOpen = false;
@@ -171,6 +174,12 @@ presetSelect.addEventListener('change', () => {
 });
 
 onUnauthorized(() => showAuth(true));
+window.addEventListener('harness-account-changed', event => {
+  if (event.detail?.reason === 'expired' || getToken() === sessionToken) return;
+  const replacement = getToken();
+  showAuth(false, false);
+  if (replacement) bootstrap();
+});
 window.addEventListener('beforeunload', (event) => {
   if (suspendedDraft) { event.preventDefault(); event.returnValue = ''; }
 });
@@ -207,27 +216,44 @@ authGoogleButton.addEventListener('click', async () => {
   }
 });
 
-function showAuth(reauthenticate = false) {
+function showAuth(reauthenticate = false, removeToken = true) {
+  sessionVersion++;
   if (reauthenticate && user && artifacts.dirty && artifacts.artifact) {
     suspendedDraft = { owner: user.id, id: artifacts.artifact.id, document: structuredClone(artifacts.document), revision: artifacts.baseRevision };
   } else if (!reauthenticate) suspendedDraft = null;
+  sessionToken = removeToken ? null : getToken();
+  closeAllModals();
+  closeDrawer(false);
   resetLifeOS();
   resetMcp();
   inboxPoll?.stop();
   inboxPoll = null;
   stopLearning?.();
   stopLearning = null;
-  clearToken();
+  if (removeToken) clearToken();
   user = null;
   artifacts.stop(true);
   artifactsOpen = false;
   main.classList.remove('artifacts-open');
   window.clearTimeout(chat.reloadTimer);
-  chat.abortStream();
+  chat.newChat();
+  chat.inputEl.value = '';
+  chat.sendAttachments = [];
+  chat.autoGrow();
   remote.stop();
+  slash.close();
+  slash.refresh();
+  folderBar.closeMenu();
+  folderBar.folders = []; folderBar.tags = []; folderBar.folderById.clear();
+  folderBar.selectedFolder = null; folderBar.selectedTag = null;
+  folderBar.render();
+  sidebar.closeMenu();
+  sidebar.filter = {}; sidebar.query = ''; searchInput.value = '';
   sidebar.conversations = [];
   sidebar.nextBefore = null;
   sidebar.render();
+  presetSelect.replaceChildren(); presetSelect.hidden = true;
+  document.getElementById('toast-stack').replaceChildren();
   shell.hidden = true;
   authScreen.hidden = false;
   setAuthMode('signin');
@@ -246,18 +272,25 @@ function followLearning() {
 }
 
 async function bootstrap() {
+  const version = ++sessionVersion;
+  const account = getToken();
+  sessionToken = account;
+  const current = () => version === sessionVersion && account === getToken();
   try {
     const me = await request('/v1/me');
+    if (!current()) return;
     user = me.user;
     if (user?.must_change_password) {
       authScreen.hidden = true;
       const changed = await requirePasswordChange();
+      if (!current()) return;
       if (!changed) {
         try { await request('/v1/auth/logout', { method: 'POST' }); } catch { /* already gone */ }
         showAuth();
         return;
       }
       user = (await request('/v1/me')).user;
+      if (!current()) return;
     }
     let models = FALLBACK_MODELS;
     let defaultModel = '';
@@ -268,6 +301,7 @@ async function bootstrap() {
     } catch {
       // Without the list, new chats use the server's default model.
     }
+    if (!current()) return;
     chat.setModels(models, defaultModel);
     authScreen.hidden = true;
     shell.hidden = false;
@@ -280,12 +314,14 @@ async function bootstrap() {
     folderBar.load();
     loadPresetOptions();
     await sidebar.load(true);
+    if (!current()) return;
     const artifactId = requestedArtifact();
     if (artifactId) {
       artifactsOpen = true;
       main.classList.add('artifacts-open');
       artifacts.root.hidden = false;
       await artifacts.openArtifact(artifactId);
+      if (!current()) return;
       const draft = suspendedDraft;
       suspendedDraft = null;
       if (draft && draft.owner === user.id && draft.id === artifacts.artifact?.id) {
@@ -297,6 +333,7 @@ async function bootstrap() {
       }
     }
   } catch (error) {
+    if (!current()) return;
     if (error && error.name === 'AbortError') return;
     showAuth(true);
     if (error && error.status !== 401) toast(error.message || "Can't reach the server");
@@ -341,6 +378,7 @@ authForm.addEventListener('submit', async (event) => {
       ? { invite, email, name, password, device_name: `Web – ${browserName()}` }
       : { email, password, device_name: `Web – ${browserName()}` };
     const grant = await request(path, { method: 'POST', body });
+    sessionToken = grant.token;
     setToken(grant.token);
     authPassword.value = '';
     await bootstrap();
@@ -475,6 +513,7 @@ menuButton.addEventListener('click', () => {
   else openDrawer();
 });
 drawerScrim.addEventListener('click', () => closeDrawer());
+document.getElementById('close-drawer').addEventListener('click', () => closeDrawer());
 compactView.addEventListener('change', () => {
   if (!compactView.matches) shell.classList.remove('sidebar-open');
   syncDrawer();
@@ -500,7 +539,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Tab' && compactView.matches && shell.classList.contains('sidebar-open') && document.getElementById('modal-root').hidden) {
-    const items = [...sidebarEl.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')]
+    const items = [...sidebarEl.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])')]
       .filter((el) => !el.closest('[inert]') && el.offsetParent !== null);
     const first = items[0];
     const last = items[items.length - 1];
@@ -525,6 +564,7 @@ async function start() {
   try {
     const grant = await completeGoogleSignIn();
     if (grant?.token) {
+      sessionToken = grant.token;
       setToken(grant.token);
       await bootstrap();
       return;
@@ -539,3 +579,5 @@ async function start() {
 }
 
 start();
+
+document.getElementById('projects-btn').addEventListener('click', () => { closeDrawer(); openProjects({ onOpenConversation: openConversationById, defaultModel: chat.defaultModel }); });

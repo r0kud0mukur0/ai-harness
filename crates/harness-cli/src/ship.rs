@@ -12,6 +12,8 @@ use crate::client::Client;
 
 /// PR body upload bound (the server stores at most 50000 characters).
 const MAX_BODY: u64 = 100_000;
+// `ship show --json` includes a bounded diff as well as the reviewed PR text.
+const MAX_REVIEW: u64 = 2 * 1024 * 1024;
 
 #[derive(Subcommand, Debug)]
 pub enum Ship {
@@ -53,13 +55,19 @@ pub enum Ship {
         #[arg(long)]
         base: Option<String>,
     },
-    /// Publish: open the pull request on GitHub (requires --head and --yes).
+    /// Publish exactly the saved PR text you reviewed (requires --head and --yes).
+    /// First: harness-cli ship show ID --json > review.json
+    /// Then: harness-cli ship publish ID --head COMMIT --reviewed-file review.json --yes
     Publish {
         id: Uuid,
         /// The reviewed revision (the request's head_revision). A mismatch
         /// means the workspace moved; prepare again and review the new state.
         #[arg(long)]
         head: String,
+        /// Retained JSON from `ship show ID --json` ("-" for stdin). Review its
+        /// title, body and base_branch first; newer server text is never adopted.
+        #[arg(long)]
+        reviewed_file: Option<PathBuf>,
         #[arg(long)]
         yes: bool,
     },
@@ -85,6 +93,22 @@ fn monitor_action(start: bool, stop: bool) -> anyhow::Result<&'static str> {
         (false, true) => Ok("stop"),
         _ => bail!("pass exactly one of --start or --stop"),
     }
+}
+
+fn reviewed_publish(id: Uuid, head: &str, bytes: &[u8]) -> anyhow::Result<Value> {
+    let reviewed: Value = serde_json::from_slice(bytes).context("the reviewed file must contain JSON from `harness-cli ship show ID --json`")?;
+    if reviewed["id"].as_str().and_then(|v| Uuid::parse_str(v).ok()) != Some(id) {
+        bail!("the reviewed file belongs to a different ship request");
+    }
+    if reviewed["head_revision"].as_str() != Some(head) {
+        bail!("--head does not match the reviewed file's head_revision; review the matching snapshot first");
+    }
+    let mut body = json!({ "expected_head": head });
+    for field in ["title", "body", "base_branch"] {
+        let value = reviewed[field].as_str().with_context(|| format!("the reviewed file is missing the {field} string; use `ship show ID --json`"))?;
+        body[format!("expected_{field}")] = json!(value);
+    }
+    Ok(body)
 }
 
 fn show(value: &Value, json_output: bool, full_diff: bool) {
@@ -181,13 +205,15 @@ pub async fn run(client: &Client, command: Ship, json_output: bool) -> anyhow::R
             let v = client.call(reqwest::Method::PATCH, &format!("/v1/ship/{id}"), Some(&patch)).await?;
             summary(&v, json_output);
         }
-        Ship::Publish { id, head, yes } => {
+        Ship::Publish { id, head, reviewed_file, yes } => {
             require_yes(yes, "open a pull request on GitHub")?;
             let head = head.trim();
             if head.is_empty() || head.len() > 64 || !head.chars().all(|c| c.is_ascii_hexdigit()) {
                 bail!("--head must be the reviewed commit id (hex), exactly as `harness-cli ship show` prints it");
             }
-            let v = client.post(&format!("/v1/ship/{id}/publish"), &json!({ "expected_head": head })).await?;
+            let path = reviewed_file.context("pass --reviewed-file review.json after reviewing `harness-cli ship show ID --json > review.json`; publishing never adopts newer PR text automatically")?;
+            let body = reviewed_publish(id, head, &read_bounded(&path, MAX_REVIEW, "reviewed PR snapshot")?)?;
+            let v = client.post(&format!("/v1/ship/{id}/publish"), &body).await?;
             summary(&v, json_output);
             if !json_output {
                 println!("Publishing in the background; the result lands in your inbox and `harness-cli ship show {id}`.");
@@ -242,6 +268,24 @@ mod tests {
         // --head is required; --yes is a runtime check (require_yes), not clap's.
         assert!(parse(&["harness-cli", "ship", "publish", &id, "--yes"]).is_err());
         assert!(parse(&["harness-cli", "ship", "publish", &id, "--head", "abc123"]).is_ok());
+        assert!(parse(&["harness-cli", "ship", "publish", &id, "--head", "abc123", "--reviewed-file", "-", "--yes"]).is_ok());
+    }
+
+    #[test]
+    fn publish_binds_exact_reviewed_text_and_identity() {
+        let id = Uuid::new_v4();
+        let reviewed = json!({"id":id,"head_revision":"abc123","title":"Reviewed title","body":"Body\n\nwith trailing space ","base_branch":"release"});
+        let bytes = serde_json::to_vec(&reviewed).unwrap();
+        assert_eq!(reviewed_publish(id, "abc123", &bytes).unwrap(), json!({
+            "expected_head":"abc123","expected_title":"Reviewed title","expected_body":"Body\n\nwith trailing space ","expected_base_branch":"release"
+        }));
+        assert!(reviewed_publish(Uuid::new_v4(), "abc123", &bytes).is_err());
+        assert!(reviewed_publish(id, "def456", &bytes).is_err());
+        for field in ["title", "body", "base_branch"] {
+            let mut invalid = reviewed.clone();
+            invalid.as_object_mut().unwrap().remove(field);
+            assert!(reviewed_publish(id, "abc123", &serde_json::to_vec(&invalid).unwrap()).is_err());
+        }
     }
 
     #[test]
@@ -249,7 +293,7 @@ mod tests {
         let id = Uuid::new_v4().to_string();
         assert!(matches!(
             parse(&["harness-cli", "ship", "delete", &id, "--yes"]).unwrap().cmd,
-            crate::Cmd::Ship { command: Ship::Delete { yes: true, .. }, .. }
+            Some(crate::Cmd::Ship { command: Ship::Delete { yes: true, .. }, .. })
         ));
         assert!(parse(&["harness-cli", "ship", "delete", &id]).is_ok(), "clap accepts it; require_yes refuses at runtime");
     }

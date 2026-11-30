@@ -1,6 +1,6 @@
 // Per-chat folder, tags and share dialogs, plus the sidebar folder bar.
 
-import { request } from './api.js';
+import { request, getToken } from './api.js';
 import { h, toast, openModal, confirmDialog, copyText, formatDate } from './ui.js';
 
 let dialogSeq = 0;
@@ -297,10 +297,12 @@ export class FolderBar {
   }
 
   async load() {
+    const account = getToken();
     const [foldersResult, tagsResult] = await Promise.allSettled([
       request('/v1/folders'),
       request('/v1/tags'),
     ]);
+    if (account !== getToken()) return;
     this.folders = foldersResult.status === 'fulfilled' && Array.isArray(foldersResult.value?.data)
       ? foldersResult.value.data
       : [];

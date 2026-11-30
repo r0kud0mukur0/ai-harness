@@ -445,6 +445,7 @@ pub async fn run_tool(
     call_id: &str,
     name: &str,
     raw_args: &str,
+    project: Option<crate::projects::execution::Call<'_>>,
 ) -> anyhow::Result<ToolOutput> {
     let args: Value = if raw_args.trim().is_empty() { json!({}) } else { serde_json::from_str(raw_args).context("tool arguments are not valid JSON")? };
     // Fresh policy each call: a mode switch or "always" from another device applies at once.
@@ -459,7 +460,7 @@ pub async fn run_tool(
             owner,
             run_id,
             approvals::Request {
-                conversation_id: s.conversation_id,
+                conversation_id: run.conversation_id,
                 tool: name.to_string(),
                 summary: summary(&s.host, name, &args),
                 arguments: args.clone(),
@@ -484,7 +485,11 @@ pub async fn run_tool(
         }
     }
 
-    dispatch(st, run, owner, run_id, &s, call_id, name, args).await
+    // Recheck the immutable project source after any approval wait.
+    let _lease=match project {Some(project)=>Some(project.begin(owner,name,&args).await?),None=>None};
+    let result=dispatch(st, run, owner, run_id, &s, call_id, name, args.clone()).await?;
+    if let Some(project)=project {project.finish(owner,name,&args,&result.text).await?;}
+    Ok(result)
 }
 
 /// Send one tool call to the session's computer and wait for the result.

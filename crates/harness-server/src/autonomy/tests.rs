@@ -451,7 +451,7 @@ async fn start_run(
             tools: true,
             sandbox: false,
             created: json!({ "user_message": user_msg, "run_id": run_id, "conversation_id": conv.id, "assistant_message_id": asst }),
-            remote: None,
+            remote: None, project: None,
             rag_scope: None,
             autonomy,
         },
@@ -877,7 +877,7 @@ fn parent_spec(run: &Arc<crate::runs::RunState>, owner: Uuid, id: Uuid) -> crate
         tools: true,
         sandbox: false,
         created: Value::Null,
-        remote: None,
+        remote: None, project: None,
         rag_scope: None,
         autonomy: Default::default(),
     }

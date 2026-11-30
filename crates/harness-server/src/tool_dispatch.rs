@@ -112,10 +112,12 @@ impl Dispatch {
         ensure!(call.arguments.is_object(), "tool arguments must be a JSON object");
         if call.parent.is_some() {
             ensure!(name != "code_mode", "recursive CodeMode is not allowed");
-            for key in ["owner", "owner_id", "run_id", "conversation_id", "session_id", "workspace", "remote", "call_id"] {
+            for key in ["owner", "owner_id", "run_id", "conversation_id", "session_id", "workspace", "remote", "call_id", "project", "project_id", "workspace_root"] {
                 ensure!(call.arguments.get(key).is_none(), "{key} is server-controlled context, not a tool argument");
             }
         }
+        if let Some(ctx)=&self.spec.project { drop(crate::projects::execution::lease(&self.state.db,self.spec.owner,ctx).await?); }
+        let project=self.spec.project.as_ref().map(|context|crate::projects::execution::Call {context,pool:&self.state.db,message:self.spec.assistant_message_id,run:self.spec.run_id});
         if name == "code_mode" {
             ensure!(self.spec.tools && self.state.cfg.tools_enabled, "CodeMode is disabled");
         }
@@ -127,6 +129,10 @@ impl Dispatch {
         let remote = self.spec.remote.as_ref().filter(|_| agent::is_agent_tool(name));
         let result = if name == "code_mode" {
             self.code_mode(call, cancel.clone()).await
+        } else if name=="project_map" {
+            let ctx=self.spec.project.as_ref().context("project_map is unavailable outside a project")?;
+            let value=crate::projects::tool(&self.state.db,self.spec.owner,ctx,self.spec.assistant_message_id,self.spec.run_id,&call.arguments).await?;
+            Ok(ToolOutput {text:value.to_string(),sources:vec![]})
         } else if crate::lifeos::is_tool(name) {
             crate::lifeos::run_read(&self.state.db, self.spec.owner, &args).await.map(|text| ToolOutput { text, sources: vec![] })
         } else if learning::tools::is_tool(name) {
@@ -146,11 +152,11 @@ impl Dispatch {
             }
             ensure!(!cancel.is_cancelled(), "call cancelled before execution");
             match remote {
-                Some(remote) => agent::run_tool(&self.state, &self.run, self.spec.owner, self.spec.run_id, remote, &call.id, name, &args).await,
+                Some(remote) => agent::run_tool(&self.state, &self.run, self.spec.owner, self.spec.run_id, remote, &call.id, name, &args, project).await,
                 None if crate::artifact_tools::handles(name) => crate::artifact_tools::run(&self.state, self.spec.owner, name, &args).await,
                 None if autonomy::tools::handles(name) => autonomy::tools::run_scoped(&self.state, &self.spec, &self.run, &call.id, name, &args, cancel).await,
                 None if self.mcp.handles(name) => mcp::call(&self.state, &mcp::CallContext { owner: self.spec.owner, run_id: self.spec.run_id, conversation_id: self.spec.conversation_id, cancel }, &self.mcp, name, &args).await,
-                None => tools::run(&tools::ToolCtx { cfg: &self.state.cfg, sandboxes: self.state.sandboxes.as_deref(), owner: self.spec.owner, env: self.state.sbx.exec_env(),
+                None => tools::run(&tools::ToolCtx { cfg: &self.state.cfg, sandboxes: self.state.sandboxes.as_deref(), owner: self.spec.owner, env: self.state.sbx.exec_env(), project,
                     rag: if self.spec.tools { self.state.rag.as_deref().zip(self.spec.rag_scope.as_ref()) } else { None } }, name, &args).await,
             }
         };
@@ -171,7 +177,7 @@ impl Dispatch {
     }
 
     fn private_source(&self, name: &str) -> bool {
-        crate::lifeos::is_tool(name) || name == "memory" || crate::rag::Rag::is_tool(name) || crate::artifact_tools::handles(name) || self.mcp.handles(name)
+        name=="project_map" || (self.spec.project.is_some() && agent::is_agent_tool(name)) || crate::lifeos::is_tool(name) || name == "memory" || crate::rag::Rag::is_tool(name) || crate::artifact_tools::handles(name) || self.mcp.handles(name)
     }
 
     async fn persist_context(&self) -> anyhow::Result<()> {

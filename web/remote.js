@@ -25,31 +25,40 @@ export class Remote {
     this.running = false;
     this.refreshTimer = 0;
     this.convTimers = new Map();
+    this.epoch = 0;
   }
 
   start() {
     if (this.running) return;
     this.running = true;
+    this.epoch++;
     this.refreshSessions();
     this.loop();
   }
 
   stop() {
     this.running = false;
+    this.epoch++;
     if (this.abort) this.abort.abort();
+    window.clearTimeout(this.refreshTimer);
+    for (const timer of this.convTimers.values()) window.clearTimeout(timer);
+    this.convTimers.clear();
+    this.detailRemote = null;
     this.sessions = [];
     this.approvals = [];
     this.render();
   }
 
   async loop() {
+    const epoch = this.epoch;
     let attempt = 0;
-    while (this.running) {
+    while (this.running && epoch === this.epoch) {
       this.abort = new AbortController();
       try {
         await stream('/v1/events', {
           signal: this.abort.signal,
           onEvent: (event) => {
+            if (epoch !== this.epoch) return;
             attempt = 0;
             this.onEvent(event);
           },

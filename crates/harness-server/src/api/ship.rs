@@ -104,7 +104,7 @@ pub async fn patch(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uuid>
         }
     }
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
-    let row = ship::get(&mut tx, id).await?;
+    let row = ship::get_for_update(&mut tx, id).await?;
     if !matches!(row.status.as_str(), "ready" | "failed" | "uncertain") {
         return Err(ApiError::Conflict(format!("a {} request cannot be edited", row.status)));
     }
@@ -146,9 +146,12 @@ pub async fn delete(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uuid
 #[derive(Deserialize)]
 pub struct Publish {
     expected_head: String,
+    expected_title: Option<String>,
+    expected_body: Option<String>,
+    expected_base_branch: Option<String>,
 }
 
-/// The explicit publish action: bound to the reviewed revision, atomic claim,
+/// The explicit publish action: bound to the reviewed revision and text, atomic claim,
 /// never replayed automatically. Idempotent: an already-published request
 /// returns its stored PR instead of creating anything.
 pub async fn publish(
@@ -158,11 +161,21 @@ pub async fn publish(
     Json(b): Json<Publish>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
-    let row = ship::get(&mut tx, id).await?;
+    let row = ship::get_for_update(&mut tx, id).await?;
     if row.status == "published" {
         // Idempotent: return the stored PR, create nothing.
         tx.commit().await?;
         return Ok((StatusCode::OK, Json(json!(row))));
+    }
+    let (Some(title), Some(body), Some(base)) = (&b.expected_title, &b.expected_body, &b.expected_base_branch) else {
+        return Err(ApiError::BadRequest(
+            "expected_title, expected_body and expected_base_branch are required; refresh and review the saved PR text before publishing".into(),
+        ));
+    };
+    if title != &row.title || body != &row.body || base != &row.base_branch {
+        return Err(ApiError::Conflict(
+            "the PR title, body or base branch changed; refresh and review the current saved text before publishing".into(),
+        ));
     }
     if row.head_revision.is_empty() || b.expected_head.trim() != row.head_revision {
         return Err(ApiError::Conflict(

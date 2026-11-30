@@ -12,6 +12,7 @@ export class SlashPrompts {
     this.form.classList.add('slash-host');
     this.prompts = null;
     this.loading = false;
+    this.version = 0;
     this.popup = null;
     this.items = [];
     this.index = 0;
@@ -33,6 +34,7 @@ export class SlashPrompts {
   }
 
   refresh() {
+    this.version++;
     this.prompts = null;
     this.loading = false;
     if (this.popup) this.update();
@@ -41,14 +43,19 @@ export class SlashPrompts {
   async load() {
     if (this.loading) return;
     this.loading = true;
+    const version = this.version;
     try {
       const result = await request('/v1/prompts');
+      if (version !== this.version) return;
       this.prompts = Array.isArray(result?.data) ? result.data : [];
     } catch {
+      if (version !== this.version) return;
       this.prompts = [];
     } finally {
-      this.loading = false;
-      this.update();
+      if (version === this.version) {
+        this.loading = false;
+        this.update();
+      }
     }
   }
 

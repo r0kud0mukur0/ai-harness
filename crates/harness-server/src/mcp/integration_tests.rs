@@ -39,7 +39,7 @@ async fn start_run(f: &Fixture, budget: autonomy::Budget) -> (Arc<runs::RunState
     let run = runs::spawn(f.st.clone(),runs::RunSpec {
         run_id, owner:f.owner, conversation_id:conversation.id, assistant_message_id:message_id,
         model:"mock".into(), history:vec![engine::ChatMessage::new("user","Inspect the connector evidence")],
-        branch_ids:vec![prompt.id], needs_title:false, tools:true, sandbox:false, created:json!({}), remote:None,
+        branch_ids:vec![prompt.id], needs_title:false, tools:true, sandbox:false, created:json!({}), remote:None,project:None,
         rag_scope:None, autonomy:autonomy::RunCtx { budget,..Default::default() },
     });
     (run,conversation.id)

@@ -86,7 +86,7 @@ async fn spec(pool: &PgPool, owner: Uuid, scope: Scope) -> runs::RunSpec {
         run_id, owner, conversation_id: conv.id, assistant_message_id, model: "mock".into(),
         history: vec![ChatMessage::new("system", "QA"), ChatMessage::new("user", &user.content)],
         branch_ids: vec![user.id], needs_title: false, tools: true, sandbox: false, created: json!({}),
-        remote: None, rag_scope: Some(scope), autonomy: autonomy::RunCtx::default(),
+        remote: None, project: None, rag_scope: Some(scope), autonomy: autonomy::RunCtx::default(),
     }
 }
 

@@ -7,6 +7,7 @@ mod chat;
 mod sandbox;
 mod remote;
 mod ship;
+mod projects;
 mod learning;
 mod lifeos;
 mod files;
@@ -60,6 +61,7 @@ fn routes(state: &AppState) -> Router<AppState> {
     let mut r = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/info", get(info))
+        .route("/v1/connection", get(connection))
         .route("/readyz", get(readyz))
         // accounts
         .route("/v1/auth/login", post(auth::login))
@@ -78,6 +80,11 @@ fn routes(state: &AppState) -> Router<AppState> {
         // chat
         .route("/v1/models", get(chat::models))
         .route("/v1/conversations", get(chat::list_conversations).post(chat::create_conversation))
+        .route("/v1/projects", get(projects::list).post(projects::create))
+        .route("/v1/projects/{id}", get(projects::get).patch(projects::patch))
+        .route("/v1/projects/{id}/conversations", get(projects::conversations))
+        .route("/v1/projects/{id}/map", get(projects::map).patch(projects::edit_map))
+        .route("/v1/projects/{id}/impact", get(projects::impact))
         .route(
             "/v1/conversations/{id}",
             get(chat::get_conversation).patch(chat::patch_conversation).delete(chat::delete_conversation),
@@ -239,6 +246,17 @@ async fn info(
         "access": access.is_some(),
         "tailscale": tailscale.is_some(),
     }))
+}
+
+// This deliberately has no account extractor, and is NOT a network-gate
+// exemption: clients can probe their route without sending account secrets.
+async fn connection(
+    access: Option<Extension<access::AccessClaims>>,
+    tailscale: Option<Extension<tailscale::TailscaleUser>>,
+) -> Json<serde_json::Value> {
+    let Json(mut value) = info(access, tailscale).await;
+    value["connection_probe"] = json!(1);
+    Json(value)
 }
 
 /// Memory, skills and the learning loop (see `## Learning` in docs/API.md).

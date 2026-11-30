@@ -5,6 +5,7 @@ export function openKnowledge({ user }) {
   let view = 0;
   let pollTimer;
   let closed = false;
+  const controller = new AbortController();
 
   const stopPolling = () => {
     window.clearTimeout(pollTimer);
@@ -15,6 +16,7 @@ export function openKnowledge({ user }) {
     wide: true,
     onClose: () => {
       closed = true;
+      controller.abort();
       view += 1;
       stopPolling();
     },
@@ -139,14 +141,33 @@ export function openKnowledge({ user }) {
       );
       body.replaceChildren(content);
 
-      if (files.some((file) => file.status === 'processing')) {
-        pollTimer = window.setTimeout(() => {
-          if (current === view && !closed) showDetail(id);
-        }, 2000);
-      }
+      if (files.some((file) => file.status === 'processing')) pollFiles(id, current);
     } catch (error) {
       if (current === view && !closed) reportError(error);
     }
+  }
+
+  function pollFiles(id, current) {
+    pollTimer = window.setTimeout(async () => {
+      if (current !== view || closed) return;
+      try {
+        const result = await request(`/v1/knowledge/${id}`, { signal: controller.signal });
+        if (current !== view || closed) return;
+        const files = result.files || [];
+        for (const row of body.querySelectorAll('[data-file-id]')) {
+          const file = files.find(item => item.id === row.dataset.fileId);
+          row.querySelector('.kb-status').textContent = file ? fileStatus(file) : 'No longer in this knowledge base';
+        }
+        body.querySelector('.kb-poll-error')?.remove();
+        if (files.some(file => file.status === 'processing')) pollFiles(id, current);
+      } catch (error) {
+        if (closed || current !== view || error.name === 'AbortError') return;
+        const notice = h('div', { class: 'kb-poll-error', role: 'status' },
+          h('p', { text: 'Document status could not be refreshed. Your draft is unchanged.' }),
+          h('button', { class: 'btn', type: 'button', text: 'Retry document status', onclick: () => { notice.remove(); pollFiles(id, current); } }));
+        body.append(notice);
+      }
+    }, 2000);
   }
 
   function ownerEditor(kb) {
@@ -192,7 +213,7 @@ export function openKnowledge({ user }) {
     if (!files.length) container.append(h('p', { class: 'muted small', text: 'No documents in this knowledge base yet.' }));
     for (const file of files) {
       const meta = [formatSize(file.size_bytes), formatDate(file.created_at)].filter(Boolean).join(' · ');
-      container.append(h('div', { class: 'kb-file' },
+      container.append(h('div', { class: 'kb-file', dataset: { fileId: file.id } },
         h('div', {},
           h('div', { text: file.name }),
           h('div', { class: 'muted small', text: meta }),
@@ -432,21 +453,17 @@ export function openKnowledge({ user }) {
         type: 'button',
         text: 'Delete knowledge base',
         onclick: async () => {
+          const deleteFiles = h('input', { type: 'checkbox' });
           const confirmed = await confirmDialog({
             title: 'Delete knowledge base?',
             message: `Delete “${kb.name}”? This cannot be undone.`,
             confirmLabel: 'Delete',
             danger: true,
+            content: h('label', { class: 'toggle' }, deleteFiles, 'Also delete files that are in no other knowledge base'),
           });
           if (!confirmed) return;
-          const deleteFiles = await confirmDialog({
-            title: 'Delete files too?',
-            message: 'Also delete its files that are in no other knowledge base?',
-            confirmLabel: 'Delete files',
-            danger: true,
-          });
           try {
-            await request(`/v1/knowledge/${kb.id}`, { method: 'DELETE', query: { delete_files: deleteFiles } });
+            await request(`/v1/knowledge/${kb.id}`, { method: 'DELETE', query: { delete_files: deleteFiles.checked } });
             await showList();
           } catch (error) {
             reportError(error);

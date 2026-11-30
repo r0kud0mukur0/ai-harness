@@ -80,6 +80,7 @@ pub struct ListQuery {
     /// A folder id, or `none` for chats outside any folder.
     folder_id: Option<String>,
     tag: Option<String>,
+    project_id: Option<String>,
 }
 
 pub async fn list_conversations(
@@ -95,7 +96,10 @@ pub async fn list_conversations(
         Some("none") => Some(None),
         Some(f) => Some(Some(f.parse::<Uuid>().map_err(|_| ApiError::BadRequest("folder_id must be a uuid or none".into()))?)),
     };
-    let filter = store::ListFilter { folder, tag: q.tag.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) };
+    let project=match q.project_id.as_deref() {
+        None=>None,Some("none")=>Some(None),Some(id)=>{let id=id.parse::<Uuid>().map_err(|_|ApiError::BadRequest("project_id must be a UUID or none".into()))?;crate::projects::get(&mut tx,id).await?;Some(Some(id))}
+    };
+    let filter = store::ListFilter { folder, project, tag: q.tag.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) };
     let data = store::list_conversations(&mut tx, q.before, limit, search, q.archived, &filter).await?;
     tx.commit().await?;
     let next = (data.len() as i64 == limit).then(|| data.last().map(|c| c.updated_at)).flatten();
@@ -110,6 +114,7 @@ pub struct CreateConversation {
     folder_id: Option<Uuid>,
     /// Copies the preset's model and system prompt; its params apply to every reply.
     preset_id: Option<Uuid>,
+    project_id: Option<Uuid>,
 }
 
 pub async fn create_conversation(
@@ -129,7 +134,12 @@ pub async fn create_conversation(
     };
     let system_prompt = b.system_prompt.clone().or_else(|| preset.as_ref().and_then(|p| p.system_prompt.clone()));
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    if let Some(id)=b.project_id { crate::projects::execution::lock(&mut tx,id,true).await?;crate::projects::active(&crate::projects::get(&mut tx,id).await?)?; }
     let mut c = store::create_conversation(&mut tx, u.user.id, b.title.as_deref(), &model, system_prompt.as_deref()).await?;
+    if let Some(id)=b.project_id {
+        sqlx::query("UPDATE conversations SET project_id=$2 WHERE id=$1").bind(c.id).bind(id).execute(&mut *tx).await?;
+        c=store::get_conversation(&mut tx,c.id).await?;
+    }
     if b.folder_id.is_some() || preset.is_some() {
         c = crate::workspace::attach_new_conversation(&mut tx, c.id, b.folder_id, preset.as_ref()).await?;
     }
@@ -149,10 +159,13 @@ pub async fn get_conversation(State(st): State<AppState>, u: AuthUser, Path(id):
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let remote = agent::by_conversation(&mut tx, id).await?;
+    let remote = match c.project_id {
+        Some(id)=>{let p=crate::projects::get(&mut tx,id).await?;crate::projects::execution::source(&mut tx,&crate::projects::execution::Context::from(&p)).await.ok().flatten()},
+        None=>agent::by_conversation(&mut tx,id).await?,
+    };
     tx.commit().await?;
     let messages = store::branch_to(&all, c.active_leaf);
-    let remote = remote.map(|s| agent::session_json(&st, u.user.id, &s, c.title.as_deref()));
+    let remote = remote.map(|s| {let mut v=agent::session_json(&st,u.user.id,&s,c.title.as_deref());v["conversation_id"]=json!(id);v["active_run_id"]=json!(st.runs.active_in(u.user.id,id));v});
     Ok(Json(json!({ "conversation": c, "messages": messages, "active_run_id": active_run, "remote": remote })))
 }
 
@@ -281,7 +294,8 @@ async fn start_reply(
     let all = store::all_messages(&mut tx, conversation_id).await?;
     let branch = store::branch_to(&all, Some(parent.id));
     // Remote-control conversation: tools run on the user's computer.
-    let agent_session = agent::by_conversation(&mut tx, conversation_id).await?;
+    let project=match conv.project_id {Some(id)=>{crate::projects::execution::lock(&mut tx,id,true).await?;Some(crate::projects::execution::resolve(&mut tx,id).await?)},None=>None};
+    let agent_session=match &project {Some(ctx)=>crate::projects::execution::source(&mut tx,ctx).await?,None=>agent::by_conversation(&mut tx,conversation_id).await?};
     let run_id = new_id();
     let asst = store::begin_assistant(&mut tx, owner, conversation_id, parent.id, &model, run_id, idem).await?;
     tx.commit().await?;
@@ -315,6 +329,7 @@ async fn start_reply(
             tools: st.cfg.tools_enabled || agent_session.is_some(),
             sandbox: st.cfg.tools_enabled && sandbox && agent_session.is_none(),
             remote: agent_session.as_ref().map(|s| agent::RemoteCtx { session_id: s.id, host: s.host.clone() }),
+            project,
             rag_scope: branch_scope(st, &branch),
             model,
             created,
@@ -340,6 +355,23 @@ async fn replay(st: &AppState, u: &AuthUser, tx: &mut Tx, key: &str, stream: boo
     Ok(Some(events_response(st, u, run_id, 0).await?))
 }
 
+/// Serialize admission across clients/processes. The committed queued run is
+/// visible before its in-memory worker starts. Replay must be checked again
+/// after waiting for this lock, before rejecting an already active conversation.
+async fn admit(st: &AppState, u: &AuthUser, tx: &mut Tx, conversation: Uuid, key: Option<&str>, stream: bool) -> ApiResult<Option<Response>> {
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE id=$1 AND deleted_at IS NULL FOR UPDATE")
+        .bind(conversation).fetch_one(&mut **tx).await?;
+    if let Some(key) = key {
+        if let Some(response) = replay(st, u, tx, key, stream).await? { return Ok(Some(response)); }
+    }
+    let active: Option<Uuid> = sqlx::query_scalar("SELECT id FROM runs WHERE conversation_id=$1 AND status IN ('queued','running') LIMIT 1")
+        .bind(conversation).fetch_optional(&mut **tx).await?;
+    if let Some(run) = active {
+        return Err(ApiError::Conflict(format!("this conversation is still working (run {run}); stop it or wait")));
+    }
+    Ok(None)
+}
+
 pub async fn send_message(
     State(st): State<AppState>,
     u: AuthUser,
@@ -357,12 +389,8 @@ pub async fn send_message(
             return Ok(r);
         }
     }
+    if let Some(response) = admit(&st, &u, &mut tx, conversation_id, idem.as_deref(), b.stream).await? { return Ok(response); }
     let conv = store::get_conversation(&mut tx, conversation_id).await?;
-    if let Some(run) = st.runs.active_in(u.user.id, conversation_id) {
-        if agent::by_conversation(&mut tx, conversation_id).await?.is_some() {
-            return Err(ApiError::Conflict(format!("the agent is still working (run {run}); stop it or wait")));
-        }
-    }
     let parent = match b.parent_id {
         Some(p) => {
             let m = store::get_message(&mut tx, p).await?;
@@ -412,6 +440,7 @@ pub async fn regenerate(
     if m.role != "assistant" {
         return Err(ApiError::BadRequest("only assistant replies can be regenerated".into()));
     }
+    if let Some(response) = admit(&st, &u, &mut tx, m.conversation_id, idem.as_deref(), b.stream).await? { return Ok(response); }
     let parent_id = m.parent_id.ok_or_else(|| ApiError::BadRequest("reply has no prompt".into()))?;
     let parent = store::get_message(&mut tx, parent_id).await?;
     let created = json!({ "regenerated_from": id });
@@ -452,6 +481,7 @@ pub async fn edit(
     if m.role != "user" {
         return Err(ApiError::BadRequest("only your own messages can be edited".into()));
     }
+    if let Some(response) = admit(&st, &u, &mut tx, m.conversation_id, idem.as_deref(), b.stream).await? { return Ok(response); }
     let mut user_msg = store::insert_user_message(&mut tx, u.user.id, m.conversation_id, m.parent_id, &b.content).await?;
     let atts = match b.attachments {
         Some(a) => a,

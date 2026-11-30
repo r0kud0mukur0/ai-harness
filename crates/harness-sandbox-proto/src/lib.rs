@@ -169,6 +169,9 @@ pub struct ToSandbox {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
+    /// Optional scope for a file operation, negotiated through Hello capabilities.
+    /// The control plane supplies this root; it is never model-controlled.
+    ScopedFile { root: String, operation: Box<Op> },
     /// Run a command to completion, streaming its output.
     Exec(ExecRequest),
     /// Abort an in-flight exec or PTY (by its request id).
@@ -191,6 +194,8 @@ pub enum Op {
     Health,
     Ping,
 }
+
+pub const SCOPED_FILES_CAPABILITY: &str = "files_scoped_v1";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ExecRequest {

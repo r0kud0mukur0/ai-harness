@@ -106,6 +106,7 @@ pub struct ToolCtx<'a> {
     pub env: Vec<(String, String)>,
     /// Document tools (kb_search, read_document) and what this run may read.
     pub rag: Option<(&'a crate::rag::Rag, &'a crate::rag::Scope)>,
+    pub project: Option<crate::projects::execution::Call<'a>>,
 }
 
 /// Hook for the approvals mechanism: which calls should wait for the user's OK.
@@ -129,9 +130,13 @@ pub async fn run(ctx: &ToolCtx<'_>, name: &str, args: &str) -> anyhow::Result<To
         return Ok(ToolOutput { text: clip(&text, MAX_RESULT_CHARS), sources });
     }
     if is_sandbox_tool(name) {
+        let _lease=match ctx.project {Some(project)=>Some(project.begin(ctx.owner,name,&args).await?),None=>None};
         let sb = ctx.sandboxes.context("sandboxes are not available on this server")?;
         let h = sb.ensure(ctx.owner).await?;
-        return sandbox_tool(&h, name, &args, &ctx.env).await;
+        let root=ctx.project.map(|p|p.context.workspace_root.as_str());
+        let result=sandbox_tool(&h, name, &args, &ctx.env,root).await?;
+        if let Some(project)=ctx.project {project.finish(ctx.owner,name,&args,&result.text).await?;}
+        return Ok(result);
     }
     match name {
         "web_search" => web_search(ctx.cfg, s("query")?).await,
@@ -148,9 +153,11 @@ fn ws_path(p: &str) -> String {
     if p.is_empty() { ".".into() } else { p.to_string() }
 }
 
-async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value, env: &[(String, String)]) -> anyhow::Result<ToolOutput> {
+async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value, env: &[(String, String)],root:Option<&str>) -> anyhow::Result<ToolOutput> {
     let text = |t: String| Ok(ToolOutput { text: clip(&t, MAX_RESULT_CHARS), sources: vec![] });
     let arg = |k: &str| args[k].as_str().unwrap_or("");
+    let files=match root {Some(root)=>h.scoped_files(root)?,None=>h.files()};
+    let path=|value:&str|->anyhow::Result<String> {Ok(if root.is_some() {crate::projects::relative_path(value,matches!(name,"list_files"))?} else {ws_path(value)})};
     match name {
         "run_shell" => {
             let cmd = arg("command");
@@ -159,6 +166,7 @@ async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value, env: &[(Strin
             }
             let secs = args["timeout_s"].as_u64().unwrap_or(60).clamp(1, 300);
             let mut req = ExecRequest::shell(cmd).timeout_ms(secs * 1000);
+            if let Some(root)=root {files.list("").await?;req.cwd=Some(root.to_string());}
             req.max_output_bytes = Some(64 * 1024);
             req.env.extend(env.iter().cloned());
             let out = h.exec_collect(req).await?;
@@ -180,21 +188,21 @@ async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value, env: &[(Strin
             text(t)
         }
         "read_file" => {
-            let data = h.files().read(&ws_path(arg("path")), 512 * 1024).await?;
+            let data = files.read(&path(arg("path"))?, 512 * 1024).await?;
             text(String::from_utf8_lossy(&data).into_owned())
         }
         "write_file" => {
-            let path = ws_path(arg("path"));
+            let path = path(arg("path"))?;
             let content = arg("content");
-            h.files().write(&path, content.as_bytes(), true).await?;
-            text(format!("wrote {} bytes to /workspace/{path}", content.len()))
+            files.write(&path, content.as_bytes(), true).await?;
+            text(format!("wrote {} bytes to {}/{path}", content.len(),root.unwrap_or("/workspace")))
         }
         "list_files" => {
-            let path = ws_path(arg("path"));
-            let mut entries = h.files().list(&path).await?;
+            let path = path(arg("path"))?;
+            let mut entries = files.list(&path).await?;
             entries.sort_by(|a, b| a.name.cmp(&b.name));
             if entries.is_empty() {
-                return text(format!("/workspace/{path} is empty"));
+                return text(format!("{}/{path} is empty",root.unwrap_or("/workspace")));
             }
             let lines: Vec<String> = entries
                 .iter()

@@ -27,7 +27,7 @@ async fn spec(st: &AppState, owner: Uuid) -> runs::RunSpec {
     tx.commit().await.unwrap();
     runs::RunSpec { owner, run_id, conversation_id:conversation.id,assistant_message_id:message,model:"mock".into(),
         history:vec![engine::ChatMessage::new("user","Use the requested tools")], branch_ids:vec![user.id], needs_title:false,
-        tools:true,sandbox:false,created:json!({}),remote:None,rag_scope:None,autonomy:Default::default() }
+        tools:true,sandbox:false,created:json!({}),remote:None,project:None,rag_scope:None,autonomy:Default::default() }
 }
 
 #[derive(Clone, Copy)]

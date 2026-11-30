@@ -28,6 +28,19 @@ pub fn start(state: AppState) {
         tracing::info!("scheduler disabled (HARNESS_SCHEDULER=0)");
         return;
     }
+    // A remote PR poll can wait minutes for its workspace. Keep one bounded
+    // monitor worker separate from schedule admission; never spawn per tick.
+    let monitors = state.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(monitors.autonomy.settings.tick);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if let Err(e) = crate::ship::poll_due(&monitors, Utc::now()).await {
+                tracing::warn!(error = format!("{e:#}"), "ship monitor polling failed");
+            }
+        }
+    });
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(state.autonomy.settings.tick);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -64,10 +77,6 @@ pub async fn tick_once(state: &AppState) -> anyhow::Result<usize> {
         if let Err(e) = launch(state, s, "schedule").await {
             tracing::warn!(schedule_id = %id, error = format!("{e:#}"), "starting a scheduled job failed");
         }
-    }
-    // Ship PR monitors ride the same tick (bounded cadence, claimed inside).
-    if let Err(e) = crate::ship::poll_due(state, Utc::now()).await {
-        tracing::warn!(error = format!("{e:#}"), "ship monitor polling failed");
     }
     Ok(n)
 }
@@ -205,7 +214,7 @@ async fn launch_owned(state: &AppState, s: Schedule, trigger: &str) -> anyhow::R
             sandbox: state.cfg.tools_enabled && sandbox,
             created: json!({ "user_message": user_msg, "run_id": run_id, "conversation_id": conv,
                              "assistant_message_id": asst, "model": model, "schedule_id": s.id }),
-            remote: None,
+            remote: None, project: None,
             rag_scope: state.rag.as_ref().map(|_| Default::default()),
             autonomy: RunCtx {
                 kind: RunKind::Job,

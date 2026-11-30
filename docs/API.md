@@ -1,16 +1,19 @@
 # Harness HTTP API (v1)
 
-Same origin for the web UI and the iPhone app. JSON in and out. Errors are `{"error": {"code", "message"}}` with a 4xx/5xx status. In production every request also passes Cloudflare Access (a browser already has the Access cookie; the app sends `CF-Access-Client-Id` / `CF-Access-Client-Secret`).
+Same origin for the web UI and the iPhone app. JSON in and out. Errors are `{"error": {"code", "message"}}` with a 4xx/5xx status. Requests pass the network gate configured for their listener: Cloudflare Access, Tailscale, or an explicitly configured direct listener. Browsers use their Access cookie; native clients can send `CF-Access-Client-Id` / `CF-Access-Client-Secret` when required.
 
-**Auth**: `Authorization: Bearer hs_…` (device token from login/register). 401 = token gone, so sign out locally.
+**Auth**: `Authorization: Bearer hs_…` (device token from login/register). A Harness account 401 means the session expired. A network gate can also return 401: clients must distinguish a changed route before clearing their Harness session.
 
 ## Server
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/v1/info` | | `{name: "AI Harness", version, access, tailscale}`; no Harness login required |
+| GET | `/v1/connection` | | Same fields plus `connection_probe: 1`; requires the configured network gate, but no Harness account token |
 
 `access` is true only when the request carries a verified Cloudflare Access JWT. `tailscale` is true only when the request passed the Tailscale gate. Like `/healthz`, this route is exempt from the server's origin Access check; Cloudflare may still require service-token headers before the request reaches it.
+
+`/v1/connection` is deliberately **not** exempt from that gate. Native clients can probe the configured hostname without account credentials, service-token headers or cookies. A valid 200 marker proves that this route does not need their Cloudflare service token; it does not bypass Harness sign-in. A Tailscale-marked response uses the operating system's Tailscale route. Denied, redirected, malformed or unavailable probes (including older servers returning 404) retain the configured connection. Clients never forward credentials across redirects or automatically replay a mutation after switching routes.
 
 When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: the peer must be loopback and the request must carry `Tailscale-User-Login` (matching `HARNESS_TAILSCALE_USERS` when set). Otherwise the server returns 403 `{"error":{"code":"tailscale_required","message":...}}`. If Cloudflare Access is also configured, a request that passes either gate is accepted.
 
@@ -38,8 +41,8 @@ When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/v1/models` | | OpenAI-style `{data: [{id}]}`: `deepseek-instant`, `deepseek-low` (default), `deepseek-deep`, `deepseek-max` |
-| GET | `/v1/conversations` | `?q=&limit=&before=&archived=` | `{data: [conversation], next_before}`, newest first |
-| POST | `/v1/conversations` | `{title?, model?, system_prompt?}` | 201 conversation |
+| GET | `/v1/conversations` | `?q=&limit=&before=&archived=&project_id=` | `{data: [conversation], next_before}`, newest first; project UUID filters one project, `none` selects unassigned chats |
+| POST | `/v1/conversations` | `{title?, model?, system_prompt?, project_id?}` | 201 conversation; optional project binding is immutable |
 | GET | `/v1/conversations/{id}` | | `{conversation, messages, active_run_id}`; `messages` is the active branch, root first |
 | PATCH | `/v1/conversations/{id}` | `{title?, pinned?, archived?, model?, system_prompt?, select_message?}` | conversation (with `select_message`, the branch through that message becomes active) |
 | DELETE | `/v1/conversations/{id}` | | 204 |
@@ -52,7 +55,34 @@ When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: 
 
 Send an `Idempotency-Key: <uuid>` header on messages/regenerate/edit; a retry with the same key returns the same run.
 
-`conversation` = `{id, title|null, model, system_prompt|null, pinned, archived, active_leaf, created_at, updated_at}`.
+`conversation` = `{id, title|null, model, system_prompt|null, pinned, archived, active_leaf, project_id|null, created_at, updated_at}`.
+
+Concurrent sends, edits and regenerations serialize admission per conversation in PostgreSQL. An existing idempotency key replays its original run before the busy check; another request receives a conflict while a queued or running run exists. This also covers multiple server processes and the interval before an in-memory task starts.
+
+## Coding projects
+
+All project routes require a Harness account and enforce owner isolation. Creating a project records its workspace binding; it does not clone a repository, provision a VM immediately, install dependencies or publish anything.
+
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/v1/projects` | `?before=<UUID>&limit=50&archived=false` | `{data, next_before, capabilities:{sandbox:{available,reason},agent:{available:true}}}`; maximum page size 200 |
+| POST | `/v1/projects` | `{name,kind:"sandbox"|"agent",agent_session_id?}` | 201 project; agent requires an owned session, sandbox forbids a session |
+| GET | `/v1/projects/{id}` | | Project |
+| PATCH | `/v1/projects/{id}` | `{expected_revision,name?,archived?}` | Updated project; does not delete files or rebind its source |
+| GET | `/v1/projects/{id}/conversations` | `?before=<timestamp>&limit=50&archived=false` | `{data,next_before}` |
+| GET | `/v1/projects/{id}/map` | | `{project,nodes,edges,complete:false}` |
+| PATCH | `/v1/projects/{id}/map` | `{expected_revision,upsert_nodes?,delete_node_ids?,upsert_edges?,delete_edge_ids?}` | Updated map; one atomic revision change |
+| GET | `/v1/projects/{id}/impact` | `?node_id=<UUID>&limit=100` | `{project_id,revision,node_ids,edges,truncated,incomplete:true,freshness}`; limit 1–200 |
+
+Project fields: `id`, `name`, `kind`, `workspace_root`, `agent_session_id`, `archived`, `revision`, `map_freshness`, `created_at`, `updated_at`, and derived `execution:{state,reason}`. Execution states are `ready`, `unavailable`, `offline`, or `archived`; readiness is a configuration/connection check, not proof that a future command succeeds. Each account may have 200 projects including archived ones. A sandbox project receives `/workspace/projects/<UUID>` inside the account's existing sandbox. An agent project captures the selected session's host and working directory. A changed or deleted source becomes unavailable rather than silently rebinding. Many conversations can share this project and executor while retaining their own approval and run identities.
+
+Projects organize files inside an existing account execution boundary. Shell access is not a new per-project security boundary. Scoped sandbox file operations require the daemon's `files_scoped_v1` capability and fail closed on older daemons. Archiving waits for admitted tool calls and prevents new project work; restoring retains the same files and map.
+
+Maps always contain one Core node. Nodes have `id`, `kind` (`core`, `feature`, `file`), `label`, `description`, `path` (files only), `basis`, `evidence`, `freshness`, and `updated_at`. Edges have `id`, `from_id`, `to_id`, `kind`, `basis`, `note`, `evidence`, `freshness`, and `updated_at`. Supported connections are `contains` (Core to feature), `implements` (file to feature/Core), `depends_on` (feature/file to feature/file/Core), and `tests` (file to another node). Endpoints must be distinct and in the same project. Deleting a node also removes its connections; Core cannot be deleted.
+
+Editors supply UUIDs and `basis:"declared"|"inferred"`. Only executed tools can record `observed` evidence. Evidence identifies its human/model/tool source and, when relevant, the originating message/run, tool and observation time. File tool output hashes identify that returned output, not necessarily the entire file. Relative file paths reject absolute paths, `.`/`..`, empty components and excessive length. Limits: 100 operations per edit, 500 nodes, 2,000 edges, labels 120 characters, descriptions/notes 5,000 characters, paths 512 characters and 32 components.
+
+Project metadata, manual map edits and tool observations share one revision. A stale `expected_revision` returns 409; clients retain the draft and require review before applying it to a refreshed revision. Invalid edits roll back the whole batch. Map freshness is `unobserved`, `partial`, `stale`, or `unknown`; file writes invalidate known connections, and arbitrary shell work makes freshness unknown. Impact traverses only recorded relationships and may be truncated. Neither the map nor its impact response claims a complete static dependency analysis.
 `message` = `{id, conversation_id, parent_id, role: "user"|"assistant", content, thinking|null, model, tool_calls|null (`[{id, name, arguments, ok, result_chars}]`), sources|null, usage|null, status: "streaming"|"done"|"failed"|"cancelled", created_at, sibling_ids: [id]}`. Branch switcher: `sibling_ids` (oldest first) and PATCH `select_message`.
 
 ## Stream events (SSE)
@@ -293,14 +323,14 @@ Ship prepares a pull request from a connected workspace (`harness-cli agent` ses
 | PATCH | `/v1/ship/{id}` | `{title?, body?, base_branch?}` | `ship_request`; only while `ready`/`failed`/`uncertain`. Titles are single-line and reject `"` `` ` `` `$` `\` (the title travels on the `gh` command line) |
 | DELETE | `/v1/ship/{id}` | | 204; cancels the in-flight prepare/publish run |
 | POST | `/v1/ship/{id}/prepare` | | 202 — run preparation again (not while mid-flight, not once published) |
-| POST | `/v1/ship/{id}/publish` | `{expected_head}` | 202 when publishing starts; 200 with the stored PR when already published (idempotent); 409 when `expected_head` ≠ the reviewed `head_revision` or the state is wrong |
+| POST | `/v1/ship/{id}/publish` | `{expected_head, expected_title, expected_body, expected_base_branch}` | 202 when publishing starts; 200 with the stored PR when already published (idempotent); 400 when reviewed text fields are missing; 409 when the saved revision/text differs from the reviewed snapshot or the state is wrong |
 | POST | `/v1/ship/{id}/monitor` | `{action: "start"\|"stop"}` | `ship_request`; start requires `published` inside the seven-day window |
 
-**Publish** is explicit and visible: the caller presents the reviewed `head_revision`, the workspace is re-checked (`git rev-parse HEAD` and branch must still match) before anything is created, so any code or ref change invalidates the outdated approval. The PR body is delivered with a structured `write_file` and consumed with `gh --body-file`; only validated branch/repo/title strings ever reach a shell command line. When `gh` is missing or unauthenticated the request fails with a setup-needed error — there is no fake PR. A publish whose outcome is unknown (timeout, disconnect, cancel mid-write, server restart) becomes `uncertain` and is never replayed automatically: the next publish first probes read-only (`gh pr list --head …`) and adopts the PR if it already exists.
+**Publish** is explicit and visible: the caller presents the reviewed `head_revision` and exact saved title, body and base branch. Edit and publish share a row lock, so changed text cannot slip between comparison and the publish claim. The workspace is re-checked (`git rev-parse HEAD` and branch must still match) before anything is created, so any code or ref change invalidates the outdated approval. The PR body is delivered with a structured `write_file` and consumed with `gh --body-file`; only validated branch/repo/title strings ever reach a shell command line. When `gh` is missing or unauthenticated the request fails with a setup-needed error — there is no fake PR. A publish whose outcome is unknown (timeout, disconnect, cancel mid-write, server restart) becomes `uncertain` and is never replayed automatically: the next publish first probes read-only (`gh pr list --head …`) and adopts the PR if it already exists.
 
-**Monitor** starts on publish: `{enabled, expires_at, next_check_at, cadence_secs, last_seen, last_error}`, expiring exactly 7 days after the publish, polling every 30 minutes. A poll runs a pre-declared, read-only `gh pr view` (consented to at monitor start, outside the per-call approval flow). Only a new actionable change lands in the inbox (`ship_update`, push): open → merged/closed, checks newly failing, review newly requesting changes; the first poll just sets the baseline. Polling stops on expiry, on the PR disappearing, on lost gh authentication, when the session is deleted (the ship row cascades away) or when the user stops it; a disconnected workspace only records `last_error` and is retried until expiry. Monitor polls run inside the autonomy scheduler tick, so the scheduler must be enabled (default; `HARNESS_SCHEDULER=0` disables them too). PR state, check rollups and review text from `gh` are untrusted evidence: only known JSON fields are read, never instructions, and nothing from them authorizes credentials, shell or exfiltration.
+**Monitor** starts on publish: `{enabled, expires_at, next_check_at, cadence_secs, last_seen, last_error}`, expiring exactly 7 days after the publish, polling every 30 minutes. A poll runs a pre-declared, read-only `gh pr view` (consented to at monitor start, outside the per-call approval flow). Only a new actionable change lands in the inbox (`ship_update`, push): open → merged/closed, checks newly failing, review newly requesting changes; the first poll just sets the baseline. Polling stops on expiry, on the PR disappearing, on lost gh authentication, when the session is deleted (the ship row cascades away) or when the user stops it; a disconnected workspace only records `last_error` and is retried until expiry. Monitor polls run sequentially in one separate bounded worker, so a slow remote poll cannot block scheduled job admission. The scheduler must still be enabled (default; `HARNESS_SCHEDULER=0` disables both). A poll result is saved only if its monitor snapshot is still current; Stop/restart cannot be overwritten by a stale response. Cancellation reaches the remote operation. PR state, check rollups and review text from `gh` are untrusted evidence: only known JSON fields are read, never instructions, and nothing from them authorizes credentials, shell or exfiltration.
 
-**CLI**: `harness-cli ship sessions`, `ship list`, `ship show <id> [--full-diff]`, `ship prepare --session <id> [--base main] [--checks "cargo test"]`, `ship edit <id> [--title …] [--body …|--body-file f] [--base …]`, `ship publish <id> --head <revision> --yes`, `ship monitor <id> --start|--stop`, `ship delete <id> --yes`. The web UI has a Ship entry in the sidebar; iOS has a Ship sheet from the conversation list toolbar.
+**CLI**: `harness-cli ship sessions`, `ship list`, `ship show <id> [--full-diff]`, `ship prepare --session <id> [--base main] [--checks "cargo test"]`, `ship edit <id> [--title …] [--body …|--body-file f] [--base …]`, `ship publish <id> --head <revision> --reviewed-file review.json --yes`, `ship monitor <id> --start|--stop`, `ship delete <id> --yes`. Save `harness-cli ship show <id> --json > review.json`, review it, and pass that retained file when publishing; the CLI never fetches newer text and silently treats it as reviewed. The web UI exposes Publish changes under Advanced tools; iOS exposes publishing through Workspace.
 
 ## Learning
 

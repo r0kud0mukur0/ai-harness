@@ -26,6 +26,7 @@ pub struct Conversation {
     pub preset_id: Option<Uuid>,
     pub params: Option<Value>,
     pub tags: Vec<String>,
+    pub project_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -50,7 +51,7 @@ pub struct Message {
 }
 
 // `tags` is a subquery: conversation_tags has no `id`, so `id` is the outer row.
-pub(crate) const CONV_COLS: &str = "id, title, model, system_prompt, pinned, archived, active_leaf, created_at, updated_at,      folder_id, preset_id, params, ARRAY(SELECT t.tag FROM conversation_tags t WHERE t.conversation_id = id ORDER BY t.tag) AS tags";
+pub(crate) const CONV_COLS: &str = "id, title, model, system_prompt, pinned, archived, active_leaf, created_at, updated_at,      folder_id, preset_id, params, project_id, ARRAY(SELECT t.tag FROM conversation_tags t WHERE t.conversation_id = id ORDER BY t.tag) AS tags";
 const MSG_COLS: &str =
     "id, conversation_id, parent_id, role, content, thinking, model, tool_calls, sources, usage, status, created_at, attachments";
 
@@ -101,6 +102,7 @@ pub async fn list_conversations(
                            AND m.search @@ plainto_tsquery('simple', $2)))
            AND (NOT $5 OR folder_id IS NOT DISTINCT FROM $6)
            AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM conversation_tags t WHERE t.conversation_id = c.id AND t.tag = $7))
+           AND (NOT $8 OR project_id IS NOT DISTINCT FROM $9)
          ORDER BY pinned DESC, updated_at DESC LIMIT $3"
     ))
     .bind(before)
@@ -110,6 +112,8 @@ pub async fn list_conversations(
     .bind(filter.folder.is_some())
     .bind(filter.folder.flatten())
     .bind(filter.tag.as_deref())
+    .bind(filter.project.is_some())
+    .bind(filter.project.flatten())
     .fetch_all(&mut **tx)
     .await
 }
@@ -119,6 +123,7 @@ pub async fn list_conversations(
 pub struct ListFilter {
     pub folder: Option<Option<Uuid>>,
     pub tag: Option<String>,
+    pub project: Option<Option<Uuid>>,
 }
 
 #[derive(Default)]

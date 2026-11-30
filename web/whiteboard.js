@@ -202,6 +202,7 @@ export class WhiteboardEditor {
   }
 
   keyDown(event) {
+    if (event.key === 'Tab') return;
     const id = event.target.closest?.('[data-id]')?.getAttribute('data-id');
     if (id) this.select(id);
     if ((event.key === 'Enter' || event.key === 'F2') && this.selected && this.canEdit) {
@@ -299,6 +300,7 @@ export class WhiteboardEditor {
   }
 
   draw() {
+    const focused = this.scene.contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;
     this.scene.replaceChildren();
     this.scene.setAttribute('transform', `translate(${this.view.x} ${this.view.y}) scale(${this.view.zoom})`);
     this.zoomLabel.textContent = `${Math.round(this.view.zoom * 100)}%`;
@@ -334,6 +336,7 @@ export class WhiteboardEditor {
       group.addEventListener('dblclick', () => { if (this.canEdit) { this.labelInput.focus(); this.labelInput.select(); } });
       this.scene.append(group);
     }
+    if (focused) [...this.scene.children].find(node => node.getAttribute('data-id') === focused)?.focus({ preventScroll: true });
   }
 
   render() {

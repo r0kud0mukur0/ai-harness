@@ -1,5 +1,5 @@
 import { request } from './api.js';
-import { h, toast, openModal, confirmDialog, copyText } from './ui.js';
+import { h, toast, openModal, confirmDialog, confirmUnsaved, copyText } from './ui.js';
 import { openMeetingProposals } from './meeting-proposals.js';
 
 function statusLabel(meeting) {
@@ -19,7 +19,11 @@ function download(name, type, value) {
 
 export function openMeetings(options = {}) {
   const root = h('div', { class: 'meetings-panel' });
-  const modal = openModal({ title: 'Meetings', content: root });
+  let closed = false;
+  const modal = openModal({ title: 'Meetings', content: root,
+    beforeClose: () => !dirty || confirmUnsaved(saveNotes),
+    onClose: () => { closed = true; epoch++; window.clearTimeout(pollTimer); window.removeEventListener('beforeunload', warnDraft); },
+  });
   modal.dialog.classList.add('modal-wide');
   const list = h('aside', { class: 'meetings-list', 'aria-label': 'Your meetings' });
   const detail = h('section', { class: 'meeting-detail', 'aria-live': 'polite' });
@@ -42,6 +46,8 @@ export function openMeetings(options = {}) {
   let notesEditor = null;
   let actionsEditor = null;
   let conflictLine = null;
+  const warnDraft = event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
+  window.addEventListener('beforeunload', warnDraft);
 
   function pairing(data) {
     const value = JSON.stringify({
@@ -72,9 +78,11 @@ export function openMeetings(options = {}) {
   }
 
   async function loadList(selectId) {
+    if (closed) return;
     list.replaceChildren(h('p', { class: 'muted small', text: 'Loading…' }));
     try {
       const result = await request('/v1/meetings', { query: { limit: 200 } });
+      if (closed) return;
       const meetings = Array.isArray(result?.data) ? result.data : [];
       list.replaceChildren();
       if (!meetings.length) list.append(h('p', { class: 'muted small', text: 'No meetings yet.' }));
@@ -120,6 +128,7 @@ export function openMeetings(options = {}) {
   }
 
   async function openMeeting(id) {
+    if (closed) return;
     if (dirty) {
       const previousEpoch = epoch;
       const version = editVersion;
@@ -230,7 +239,7 @@ export function openMeetings(options = {}) {
           onOpenArtifact: options.onOpenArtifact ? async (id) => {
             if (dirty && !(await confirmDialog({ title: 'Leave unsaved meeting notes?', message: 'Copy or save your draft before leaving. Opening the artifact will close this meeting editor.', confirmLabel: 'Leave draft' }))) return false;
             const opened = await options.onOpenArtifact(id);
-            if (opened) modal.close();
+            if (opened) { dirty = false; modal.close(); }
             return opened;
           } : undefined,
         }) }),
@@ -417,14 +426,16 @@ export function openMeetings(options = {}) {
       epoch++;
       window.clearTimeout(pollTimer);
       current = null;
+      dirty = false;
       detail.replaceChildren(h('div', { class: 'meetings-empty' }, h('h2', { text: 'Meeting deleted' }), h('p', { class: 'muted', text: 'Select or create another meeting.' })));
       loadList();
     } catch (error) { toast(error.message || 'Delete failed'); }
   }
 
   detail.append(h('div', { class: 'meetings-empty' },
-    h('h2', { text: 'Your own live Meet captions' }),
-    h('p', { class: 'muted', text: 'Create a meeting, explicitly Start/pair, then use the browser companion on your own signed-in Meet tab. Harness never receives Google passwords or cookies.' }),
+    h('h2', { text: 'Turn meeting captions into useful notes' }),
+    h('ol', {}, h('li', { text: 'Create a meeting here.' }), h('li', { text: 'Choose Start / pair to connect the Harness browser companion.' }), h('li', { text: 'Turn on captions in your Google Meet tab, then choose Start in the companion and select the captions area.' })),
+    h('p', { class: 'muted', text: 'Harness reads the captions you select. It does not record audio or receive your Google password.' }),
   ));
   loadList();
   return modal;

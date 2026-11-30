@@ -33,8 +33,8 @@ function surface(title) {
   windows.add(modal);
   window.addEventListener('harness-account-changed', closeAccount);
   window.addEventListener('storage', closeAccount);
-  const work = async fn => {
-    error.hidden = true;
+  const work = async (fn, background = false) => {
+    if (!background) error.hidden = true;
     try { return await fn(); }
     catch (e) { if (valid() && e.name !== 'AbortError') { error.textContent = e.message; error.hidden = false; } }
   };
@@ -54,7 +54,7 @@ function surface(title) {
   };
   const poll = fn => { clearInterval(timer); let busy = false; timer = setInterval(async () => {
     if (!valid() || document.visibilityState !== 'visible' || busy) return;
-    busy = true; try { await work(fn); } finally { busy = false; }
+    busy = true; try { await work(fn, true); } finally { busy = false; }
   }, 4000); };
   return { ...modal, body, call, work, button, poll, valid, signal: controller.signal };
 }
@@ -71,10 +71,10 @@ export function openMcp({ user, onAttach, initial = 'Input requests' } = {}) {
     if (!append) { rows = []; cursor = null; content.replaceChildren(note('Loading…')); }
     await s.work(async () => {
       const path = tab === 'Tasks' ? '/v1/mcp/tasks' : tab === 'Input requests' ? '/v1/mcp/elicitations' : tab === 'Approvals' ? '/v1/approvals' : tab === 'Files' ? '/v1/files' : '/v1/mcp/servers';
-      const data = await s.call(path, { query: tab === 'Tasks' ? { limit: 50, ...(append ? cursor : {}) } : tab === 'Files' ? { limit: 200 } : undefined });
+      const data = await s.call(path, { query: tab === 'Tasks' ? { limit: 50, ...(append ? cursor : {}) } : tab === 'Files' ? { limit: 200, ...(append ? cursor : {}) } : undefined });
       if (turn !== version) return;
       rows = append ? [...rows, ...data.data] : data.data || data.servers || [];
-      cursor = data.next_cursor;
+      cursor = tab === 'Files' ? (data.next_before ? { before: data.next_before } : null) : data.next_cursor;
       render();
     });
   }

@@ -97,8 +97,14 @@ let modalSeq = 0;
 let modalBackground = [];
 let modalOverflow = '';
 let modalInvoker = null;
+const modalClosers = new Set();
 
-export function openModal({ title, content, onClose, wide = false }) {
+// Account teardown must bypass draft prompts and remove every stale layer.
+export function closeAllModals() {
+  for (const close of [...modalClosers].reverse()) close();
+}
+
+export function openModal({ title, content, onClose, beforeClose, wide = false }) {
   const root = document.getElementById('modal-root');
   if (!root) return { close() {}, body: document.createElement('div') };
   const previous = document.activeElement;
@@ -129,9 +135,10 @@ export function openModal({ title, content, onClose, wide = false }) {
   document.body.style.overflow = 'hidden';
 
   let closed = false;
-  const close = () => {
+  const finishClose = () => {
     if (closed) return;
     closed = true;
+    modalClosers.delete(finishClose);
     const wasTop = root.lastElementChild === overlay;
     overlay.remove();
     if (!root.children.length) {
@@ -152,8 +159,17 @@ export function openModal({ title, content, onClose, wide = false }) {
     if (!root.children.length) modalInvoker = null;
     if (onClose) onClose();
   };
+  modalClosers.add(finishClose);
+  let closing = false;
+  const close = async () => {
+    if (closed || closing) return;
+    if (!beforeClose) { finishClose(); return; }
+    closing = true;
+    try { if (await beforeClose()) finishClose(); }
+    finally { closing = false; }
+  };
 
-  const focusables = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
+  const focusables = () => [...dialog.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]:not([tabindex="-1"])')]
     .filter((el) => !el.disabled && !el.closest('[inert]') && el.offsetParent !== null);
 
   const onKey = (event) => {
@@ -197,7 +213,7 @@ export function openModal({ title, content, onClose, wide = false }) {
   return { close, body, dialog };
 }
 
-export function confirmDialog({ title = 'Are you sure?', message = '', confirmLabel = 'Delete', danger = true }) {
+export function confirmDialog({ title = 'Are you sure?', message = '', content, confirmLabel = 'Delete', danger = true }) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -208,12 +224,32 @@ export function confirmDialog({ title = 'Are you sure?', message = '', confirmLa
     };
     const body = h('div', {},
       h('p', { class: 'muted', text: message }),
+      content,
       h('div', { class: 'modal-actions' },
         h('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: () => finish(false) }),
         h('button', { class: `btn ${danger ? 'primary danger' : 'primary'}`, type: 'button', text: confirmLabel, onclick: () => finish(true) }),
       ),
     );
     const modal = openModal({ title, content: body, onClose: () => finish(false) });
+  });
+}
+
+export function confirmUnsaved(save) {
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = value => { if (settled) return; settled = true; modal.close(); resolve(value); };
+    const modal = openModal({ title: 'Save your changes?', onClose: () => finish(false), content: h('div', {},
+      h('p', { text: 'Keep editing, save your draft, or discard its unsaved changes.' }),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', type: 'button', text: 'Keep editing', onclick: () => finish(false) }),
+        h('button', { class: 'btn danger', type: 'button', text: 'Discard changes', onclick: () => finish(true) }),
+        h('button', { class: 'btn primary', type: 'button', text: 'Save changes', onclick: async event => {
+          event.currentTarget.disabled = true;
+          const saved = await save();
+          finish(saved === true);
+        } }),
+      ),
+    ) });
   });
 }
 

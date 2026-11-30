@@ -2,6 +2,28 @@
 
 const TOKEN_KEY = 'harness.token';
 let unauthorizedHandler = () => {};
+let accountToken;
+let accountRequests = new AbortController();
+
+function syncAccount(reason = 'changed') {
+  const next = getToken();
+  if (accountToken === undefined) { accountToken = next; return false; }
+  if (next === accountToken) return false;
+  accountToken = next;
+  accountRequests.abort();
+  accountRequests = new AbortController();
+  window.dispatchEvent(new CustomEvent('harness-account-changed', { detail: { reason } }));
+  return true;
+}
+
+function accountSignal(signal) {
+  if (syncAccount()) throw new DOMException('Account changed', 'AbortError');
+  return signal ? AbortSignal.any([signal, accountRequests.signal]) : accountRequests.signal;
+}
+
+globalThis.window?.addEventListener('storage', event => {
+  if (event.key === TOKEN_KEY || event.key === null) syncAccount();
+});
 
 export class ApiError extends Error {
   constructor(message, status = 0, code = '') {
@@ -17,13 +39,15 @@ export function getToken() {
 }
 
 export function setToken(token) {
+  syncAccount();
   localStorage.setItem(TOKEN_KEY, token);
-  window.dispatchEvent(new Event('harness-account-changed'));
+  syncAccount();
 }
 
-export function clearToken() {
+export function clearToken(reason = 'changed') {
+  syncAccount();
   localStorage.removeItem(TOKEN_KEY);
-  window.dispatchEvent(new Event('harness-account-changed'));
+  syncAccount(reason);
 }
 
 export function onUnauthorized(handler) {
@@ -40,6 +64,7 @@ function networkError() {
 }
 
 async function errorFromResponse(response) {
+  const account = getToken();
   let message = '';
   let code = '';
   try {
@@ -51,12 +76,13 @@ async function errorFromResponse(response) {
   } catch {
     // Not JSON; fall back to the status text.
   }
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
   if (!message) message = response.statusText || `Request failed (${response.status})`;
   return new ApiError(message, response.status, code);
 }
 
 function signedOut() {
-  clearToken();
+  clearToken('expired');
   unauthorizedHandler();
   return new ApiError('You were signed out. Sign in again.', 401, 'unauthorized');
 }
@@ -78,7 +104,7 @@ export async function request(path, options = {}) {
   const init = {
     method,
     headers: { Accept: 'application/json', ...authHeaders(), ...headers },
-    signal,
+    signal: accountSignal(signal),
   };
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
@@ -98,6 +124,7 @@ export async function request(path, options = {}) {
   if (!response.ok) throw await errorFromResponse(response);
   if (response.status === 204) return null;
   const text = await response.text();
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -111,11 +138,12 @@ export async function request(path, options = {}) {
  * `id` is the last event id seen, as a string. Resolves after the body ends.
  */
 export async function stream(path, options = {}) {
+  const account = getToken();
   const { method = 'GET', body, headers = {}, signal, onEvent } = options;
   const init = {
     method,
     headers: { Accept: 'text/event-stream', ...authHeaders(), ...headers },
-    signal,
+    signal: accountSignal(signal),
   };
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
@@ -130,6 +158,7 @@ export async function stream(path, options = {}) {
     throw networkError();
   }
 
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
   if (response.status === 401) throw signedOut();
   if (!response.ok) throw await errorFromResponse(response);
   if (!response.body) throw new ApiError('The server sent no stream.', response.status, 'stream');
@@ -142,6 +171,7 @@ export async function stream(path, options = {}) {
   let lastId = null;
 
   const dispatch = () => {
+    if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
     if (!dataLines.length) {
       eventName = '';
       return;
@@ -184,6 +214,7 @@ export async function stream(path, options = {}) {
   try {
     while (true) {
       const { value, done } = await reader.read();
+      if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let newline;
@@ -222,7 +253,7 @@ export async function uploadFile(file, { knowledgeId, signal, opaque = false } =
   let response;
   try {
     response = await fetch(opaque ? '/v1/mcp/files' : '/v1/files', {
-      method: 'POST', headers: { Accept: 'application/json', ...authHeaders() }, body: form, signal,
+      method: 'POST', headers: { Accept: 'application/json', ...authHeaders() }, body: form, signal: accountSignal(signal),
     });
   } catch (error) {
     if (error && error.name === 'AbortError') throw error;
@@ -231,13 +262,15 @@ export async function uploadFile(file, { knowledgeId, signal, opaque = false } =
   if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
   if (response.status === 401) throw signedOut();
   if (!response.ok) throw await errorFromResponse(response);
-  return response.json();
+  const data = await response.json();
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
+  return data;
 }
 
 /** Bounded authenticated download; never follow storage/provider URLs. */
 export async function downloadFile(id, { signal } = {}) {
   const account = getToken();
-  const response = await fetch(`/v1/files/${encodeURIComponent(id)}/content`, { headers: authHeaders(), signal, redirect: 'error' });
+  const response = await fetch(`/v1/files/${encodeURIComponent(id)}/content`, { headers: authHeaders(), signal: accountSignal(signal), redirect: 'error' });
   if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
   if (response.status === 401) throw signedOut();
   if (!response.ok) throw await errorFromResponse(response);

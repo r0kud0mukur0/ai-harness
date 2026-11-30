@@ -30,20 +30,28 @@ export function advisorSection() {
     tokens.value = String(settings?.max_tokens ?? 2048);
     const save = h('button', { class: 'btn', type: 'button', text: 'Save' });
     const status = h('p', { class: 'muted small', role: 'status' });
-    const form = h('div', {},
-      h('p', { class: 'muted small', text: 'A second model you choose gives bounded, read-only opinions on a reply. Advice is labeled, attributed to the model, and never applied or remembered.' }),
-      h('div', { class: 'settings-row' }, h('label', { class: 'toggle' }, enabled, 'Advisor on')),
+    const options = h('div', {},
       h('label', { class: 'field' }, h('span', { text: 'Advisor model' }), select),
-      h('label', { class: 'field' }, h('span', { text: 'Max tokens per review' }), tokens),
+      h('details', {}, h('summary', { text: 'Advanced: review length' }), h('label', { class: 'field' }, h('span', { text: 'Maximum tokens per review' }), tokens)),
+    );
+    const form = h('div', {},
+      h('p', { class: 'muted', text: 'Get a second opinion on a reply from another model you choose. You decide whether to use its advice; it does not change your work or memory.' }),
+      h('div', { class: 'settings-row' }, h('label', { class: 'toggle' }, enabled, 'Enable second opinions')),
+      options,
       h('div', { class: 'settings-row' }, save),
       status,
     );
+    const sync = () => {
+      options.hidden = !enabled.checked;
+      select.disabled = tokens.disabled = !enabled.checked;
+      save.disabled = enabled.checked && !ids.length;
+      if (enabled.checked && !ids.length) status.textContent = 'No models are available. You can turn this off or try Settings again after reconnecting.';
+    };
+    enabled.addEventListener('change', sync);
     placeholder.replaceWith(form);
-    if (!ids.length) {
-      save.disabled = true;
-      status.textContent = 'No models available from the engine right now.';
-    }
+    sync();
     save.addEventListener('click', async () => {
+      if (enabled.checked && (!select.value || !tokens.reportValidity())) { status.textContent = 'Choose a model and a valid review length.'; return; }
       save.disabled = true;
       status.textContent = '';
       try {
@@ -60,7 +68,7 @@ export function advisorSection() {
       } catch (error) {
         status.textContent = error.message || "Can't reach the server. Nothing changed.";
       } finally {
-        save.disabled = false;
+        sync();
       }
     });
     node.append(await recentReviews());

@@ -66,7 +66,8 @@ function statusBadge(status, sourceStatus) {
 }
 
 export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCaptures } = {}) {
-  const modal = openModal({ title: 'Activity', wide: true });
+  let controller = new AbortController();
+  const modal = openModal({ title: 'Activity', wide: true, onClose: () => controller.abort() });
   const body = modal.body;
 
   const tabActivity = h('button', { class: 'tab active', type: 'button', role: 'tab', text: 'Activity' });
@@ -76,6 +77,7 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
   body.append(tabBar, panel);
 
   function select(tab) {
+    controller.abort(); controller = new AbortController();
     tabActivity.classList.toggle('active', tab === 'activity');
     tabActivity.setAttribute('aria-selected', String(tab === 'activity'));
     tabRecap.classList.toggle('active', tab === 'recap');
@@ -103,6 +105,9 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
 
     let next = null;
     let loading = false;
+    let generation = 0;
+    let read;
+    const screenSignal = controller.signal;
 
     function openItem(item) {
       if (item.conversation_id) {
@@ -144,10 +149,13 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
     }
 
     async function load(reset) {
-      if (loading) return;
+      if (screenSignal.aborted || (loading && !reset)) return;
+      read?.abort(); read = new AbortController();
+      const ownGeneration = ++generation;
       loading = true;
       if (reset) {
         next = null;
+        footer.replaceChildren();
         list.replaceChildren(h('div', { class: 'muted small', text: 'Loading…' }));
       }
       try {
@@ -158,9 +166,9 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
           query.before = next.before;
           query.before_id = next.before_id;
         }
-        const result = await request('/v1/activity', { query });
+        const result = await request('/v1/activity', { query, signal: AbortSignal.any([screenSignal, read.signal]) });
+        if (screenSignal.aborted || ownGeneration !== generation) return;
         if (reset) list.replaceChildren();
-        else list.querySelector('.muted.small')?.remove();
         const items = Array.isArray(result?.data) ? result.data : [];
         if (reset && items.length === 0) {
           list.append(h('div', { class: 'muted small', text: 'No activity yet. Start a chat, schedule a job, or connect a remote session.' }));
@@ -169,10 +177,12 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
         next = result?.next || null;
         renderFooter();
       } catch (error) {
+        if (error.name === 'AbortError' || ownGeneration !== generation) return;
         if (reset) list.replaceChildren(h('div', { class: 'small', style: 'color: var(--danger);', text: error.message || "Can't load activity" }));
         else toast(error.message || "Can't load activity");
+        footer.replaceChildren(h('button', { class: 'btn', type: 'button', text: 'Retry', onclick: () => load(reset) }));
       } finally {
-        loading = false;
+        if (ownGeneration === generation) loading = false;
       }
     }
 
@@ -191,6 +201,7 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
   }
 
   function renderRecap() {
+    const screenSignal = controller.signal;
     const now = new Date();
     const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -223,7 +234,7 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
       try {
         const query = { month };
         if (tzInput.value.trim()) query.tz = tzInput.value.trim();
-        const r = await request('/v1/activity/recap', { query });
+        const r = await request('/v1/activity/recap', { query, signal: screenSignal });
         currentQuery = query;
         exportBtn.disabled = false;
         const c = r.current || {};
@@ -254,9 +265,10 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
           h('ul', {}, ...(r.method || []).map((note) => h('li', { class: 'muted small', text: note }))));
         const empty = Number(c.runs) === 0 && Number(c.meetings) === 0 && Number(c.captures) === 0 && Number(c.mcp_tasks) === 0;
         result.replaceChildren(
-          empty ? h('div', { class: 'muted small', text: 'No recorded work in this month.' }) : null,
+          ...(empty ? [h('div', { class: 'muted small', text: 'No recorded work in this month.' })] : []),
           table, bounds, sources);
       } catch (error) {
+        if (error.name === 'AbortError') return;
         result.replaceChildren(h('div', { class: 'small', style: 'color: var(--danger);', text: error.message || "Can't load recap" }));
         exportBtn.disabled = true;
       } finally {
@@ -269,7 +281,7 @@ export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCapture
       if (!currentQuery) return;
       exportBtn.disabled = true;
       try {
-        const data = await request('/v1/activity/export', { query: currentQuery });
+        const data = await request('/v1/activity/export', { query: currentQuery, signal: screenSignal });
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = h('a', { href: url, download: `harness-recap-${currentQuery.month}.json` });

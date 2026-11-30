@@ -75,7 +75,7 @@ pub async fn connect_once(cfg: &config::Config, rt: &Arc<runtime::Runtime>, vmid
         vmid,
         hostname: hostname.to_string(),
         daemon_version: env!("CARGO_PKG_VERSION").to_string(),
-        capabilities: vec!["exec".into(), "pty".into(), "files".into(), "health".into()],
+        capabilities: vec!["exec".into(), "pty".into(), "files".into(), "health".into(),proto::SCOPED_FILES_CAPABILITY.into()],
     };
     ws.send(Message::Text(proto::encode(&hello).into())).await?;
     let welcome = tokio::time::timeout(Duration::from_secs(15), ws.next())

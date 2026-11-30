@@ -155,3 +155,11 @@ A server admin can create your account directly, or issue an invite code for sel
 The token lets a client pass Cloudflare Access without an interactive browser login. Each user still signs in to AI Harness with an email address and password. Keep the Client Secret private and revoke the token in Zero Trust if it is exposed.
 
 The server must also have the correct `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` values so it verifies the Access JWT at the origin. See [Exposing it safely](SELF_HOSTING.md#exposing-it-safely).
+
+## Interactive terminal workspace
+
+Run `harness-cli` without a subcommand in a terminal. Use `/chats` to find a conversation, `/sessions` to follow running work, `/projects` for projects, `/models` to choose a model, and `/help` for shortcuts. Exiting detaches; `/cancel` stops the current run. All clients use the same server conversations.
+
+Create a private project with `/project-new Project name`, or connect an owned agent with `/project-connect AGENT_ID Project name`. In the project chat list, press `n` for a new chat or `m` for its map. Detailed map editing, impact, archive and restore commands are under `harness-cli projects --help`. Coding availability depends on the server sandbox or connected workspace. Maps show known relationships and may be incomplete.
+
+When using Cloudflare Access, clients probe the same server address anonymously. If the Harness connection endpoint is reachable directly, they omit Cloudflare credentials while retaining your Harness login. Otherwise they use your configured Access connection. Tailscale networking must already be available on the device. Mutations are never automatically replayed when a route changes.

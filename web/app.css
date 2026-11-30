@@ -749,7 +749,7 @@ label.option-row input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 
 .whiteboard-canvas-wrap { flex: 1; min-height: 0; background-color: var(--bg-soft); background-image: radial-gradient(var(--border-strong) .8px, transparent .8px); background-size: 20px 20px; }
 .whiteboard-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
 .whiteboard-canvas [data-id] { cursor: move; }
-.whiteboard-canvas [data-id]:focus { outline: none; }
+.whiteboard-canvas [data-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sheet-formula-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 .sheet-selected-coordinate { min-width: 45px; font-family: var(--mono); font-size: 12px; }
 .sheet-formula-input { padding: 5px 8px; font-family: var(--mono); font-size: 12px; }
@@ -875,3 +875,35 @@ label.option-row input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 
 .meeting-proposal-row h3 { font-size: 1rem; margin-block: 0 .5rem; overflow-wrap: anywhere; }
 .meeting-proposal-json { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--code-bg); border-radius: 8px; font: .875rem/1.5 var(--mono); }
 .meeting-proposal-hash { overflow-wrap: anywhere; }
+
+/* Workspace navigation uses labelled disclosures to keep chats in view. */
+.workspace-nav { margin: 0 12px 12px; flex: 0 1 auto; min-height: 44px; max-height: 40%; overflow-y: auto; overscroll-behavior: contain; }
+.workspace-nav summary, .settings-section summary, .schedule-fields summary { min-height: 44px; padding: 10px 4px; cursor: pointer; }
+.workspace-nav > summary { font-weight: 600; }
+.workspace-nav p { margin: 4px 0 8px; }
+.workspace-links { display: grid; gap: 4px; }
+.workspace-links .nav-btn { text-align: start; justify-content: flex-start; white-space: normal; }
+.workspace-advanced { margin-top: 8px; border-top: 1px solid var(--border); }
+.sidebar { overflow: hidden; }
+.sidebar-top, .sidebar-nav, .sidebar > .search-wrap { flex-shrink: 0; }
+.sidebar > .remote-sessions { min-height: 0; max-height: 20%; overflow-y: auto; overscroll-behavior: contain; }
+.sidebar > .folder-bar { min-height: 0; max-height: 15%; overflow-y: auto; overscroll-behavior: contain; }
+.sidebar > .conversation-list { min-height: 44px; }
+.schedule-fields { display: grid; gap: 12px; grid-column: 1 / -1; }
+.schedule-fields > [hidden] { display: none; }
+.ship-diff { max-height: 24rem; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; font-size: .875rem; }
+.proposal-preview { height: 32rem; min-height: 18rem; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 10px; }
+.proposal-preview .whiteboard-canvas-wrap { min-height: 12rem; }
+.artifact-kind-badge, .small-btn, .artifact-save-status, .artifact-export-format,
+.whiteboard-inspector .input, .sheet-selected-coordinate, .sheet-formula-input,
+.sheet-grid, .sheet-grid th, .sheet-cell, .sheet-tabs button, .artifact-revision pre,
+.artifact-member-row .input { font-size: .875rem; }
+.sheet-tabs button, .sheet-cell, .whiteboard-inspector input[type="color"] { min-height: 44px; }
+@media (max-width: 900px) {
+  .meetings-panel { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .meetings-list { max-height: 12rem; }
+  .meeting-detail { max-height: none; overflow: visible; }
+  .meeting-details-form { grid-template-columns: minmax(0, 1fr); }
+}
+.drawer-close { display: none; }
+@media (max-width: 800px) { .drawer-close { display: block; margin: 8px 12px 0; flex-shrink: 0; } }
