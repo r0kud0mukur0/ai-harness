@@ -43,6 +43,16 @@ impl FromRequestParts<AppState> for AuthUser {
         if user.role == "pending" {
             return Err(ApiError::Forbidden("your account is waiting for an admin to approve it".into()));
         }
+        let password_path_allowed = matches!(
+            (parts.method.as_str(), parts.uri.path()),
+            ("GET", "/v1/me")
+                | ("POST", "/v1/me/password")
+                | ("POST", "/v1/auth/logout")
+                | ("GET", "/v1/auth/sessions")
+        );
+        if user.must_change_password && !password_path_allowed {
+            return Err(ApiError::PasswordChangeRequired);
+        }
         Ok(AuthUser { user, session_id })
     }
 }

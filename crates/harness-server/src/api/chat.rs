@@ -16,23 +16,47 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    AppState,
+    AppState, agent,
     auth::AuthUser,
     db::{self, Tx, new_id},
     engine::ChatMessage,
     error::{ApiError, ApiResult},
     runs::{self, RunEvent, RunSpec},
+    rag::{self, Attachment},
     store::{self, ConversationPatch, Message},
 };
 
-/// Whether this user's replies may use a Proxmox sandbox (HARNESS_SANDBOX_USERS).
-fn sandbox_allowed(st: &AppState, user: &crate::accounts::User) -> bool {
-    st.sandboxes.is_some()
-        && match st.cfg.sandbox_users.as_str() {
-            "all" => true,
-            "admins" => user.is_admin(),
-            _ => false,
-        }
+/// Whether this user's replies may use a Proxmox sandbox (HARNESS_SANDBOX_USERS
+/// plus the per-user switch admins set with PUT /v1/admin/users/{id}/sandbox).
+async fn sandbox_allowed(st: &AppState, user: &crate::accounts::User) -> bool {
+    crate::sandbox_cfg::sandbox_allowed(st, user).await
+}
+
+/// Validate attachments and store them on a just-inserted user message.
+async fn attach(st: &AppState, tx: &mut Tx, msg: &mut Message, atts: &[Attachment]) -> ApiResult<()> {
+    if atts.is_empty() {
+        return Ok(());
+    }
+    if st.rag.is_none() {
+        return Err(ApiError::BadRequest("file attachments are turned off on this server".into()));
+    }
+    let resolved = rag::resolve_attachments(tx, atts).await.map_err(ApiError::BadRequest)?;
+    let v = json!(resolved);
+    sqlx::query("UPDATE messages SET attachments = $2 WHERE id = $1").bind(msg.id).bind(&v).execute(&mut **tx).await?;
+    msg.attachments = Some(v);
+    Ok(())
+}
+
+/// Everything attached anywhere on this branch stays readable for later turns.
+fn branch_scope(st: &AppState, branch: &[Message]) -> Option<rag::Scope> {
+    st.rag.as_ref()?;
+    let atts: Vec<Attachment> = branch
+        .iter()
+        .filter_map(|m| m.attachments.clone())
+        .filter_map(|v| serde_json::from_value::<Vec<Attachment>>(v).ok())
+        .flatten()
+        .collect();
+    Some(rag::Scope::from_attachments(&atts))
 }
 
 pub async fn models(State(st): State<AppState>, _u: AuthUser) -> ApiResult<Json<Value>> {
@@ -53,6 +77,9 @@ pub struct ListQuery {
     q: Option<String>,
     #[serde(default)]
     archived: bool,
+    /// A folder id, or `none` for chats outside any folder.
+    folder_id: Option<String>,
+    tag: Option<String>,
 }
 
 pub async fn list_conversations(
@@ -63,7 +90,13 @@ pub async fn list_conversations(
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
     let search = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let data = store::list_conversations(&mut tx, q.before, limit, search, q.archived).await?;
+    let folder = match q.folder_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some("none") => Some(None),
+        Some(f) => Some(Some(f.parse::<Uuid>().map_err(|_| ApiError::BadRequest("folder_id must be a uuid or none".into()))?)),
+    };
+    let filter = store::ListFilter { folder, tag: q.tag.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) };
+    let data = store::list_conversations(&mut tx, q.before, limit, search, q.archived, &filter).await?;
     tx.commit().await?;
     let next = (data.len() as i64 == limit).then(|| data.last().map(|c| c.updated_at)).flatten();
     Ok(Json(json!({ "data": data, "next_before": next })))
@@ -74,6 +107,9 @@ pub struct CreateConversation {
     title: Option<String>,
     model: Option<String>,
     system_prompt: Option<String>,
+    folder_id: Option<Uuid>,
+    /// Copies the preset's model and system prompt; its params apply to every reply.
+    preset_id: Option<Uuid>,
 }
 
 pub async fn create_conversation(
@@ -81,13 +117,24 @@ pub async fn create_conversation(
     u: AuthUser,
     Json(b): Json<CreateConversation>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let model = match b.model.filter(|m| !m.is_empty()) {
+    let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    let preset = match b.preset_id {
+        Some(p) => Some(crate::workspace::get_preset(&mut tx, p).await?),
+        None => None,
+    };
+    tx.commit().await?;
+    let model = match b.model.clone().filter(|m| !m.is_empty()).or(preset.as_ref().map(|p| p.base_model.clone())) {
         Some(m) => m,
         None => st.engine.default_model().await.map_err(|e| ApiError::Upstream(e.to_string()))?,
     };
+    let system_prompt = b.system_prompt.clone().or_else(|| preset.as_ref().and_then(|p| p.system_prompt.clone()));
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
-    let c = store::create_conversation(&mut tx, u.user.id, b.title.as_deref(), &model, b.system_prompt.as_deref()).await?;
+    let mut c = store::create_conversation(&mut tx, u.user.id, b.title.as_deref(), &model, system_prompt.as_deref()).await?;
+    if b.folder_id.is_some() || preset.is_some() {
+        c = crate::workspace::attach_new_conversation(&mut tx, c.id, b.folder_id, preset.as_ref()).await?;
+    }
     tx.commit().await?;
+    st.events.publish(u.user.id, "conversation.updated", json!({ "conversation_id": c.id }));
     Ok((StatusCode::CREATED, Json(json!(c))))
 }
 
@@ -102,9 +149,11 @@ pub async fn get_conversation(State(st): State<AppState>, u: AuthUser, Path(id):
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
+    let remote = agent::by_conversation(&mut tx, id).await?;
     tx.commit().await?;
     let messages = store::branch_to(&all, c.active_leaf);
-    Ok(Json(json!({ "conversation": c, "messages": messages, "active_run_id": active_run })))
+    let remote = remote.map(|s| agent::session_json(&st, u.user.id, &s, c.title.as_deref()));
+    Ok(Json(json!({ "conversation": c, "messages": messages, "active_run_id": active_run, "remote": remote })))
 }
 
 #[derive(Deserialize)]
@@ -116,6 +165,11 @@ pub struct PatchConversation {
     system_prompt: Option<String>,
     /// Switch branches: show the newest path through this message.
     select_message: Option<Uuid>,
+    /// `null` moves the chat out of its folder.
+    #[serde(default, deserialize_with = "crate::workspace::double_option")]
+    folder_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "crate::workspace::double_option")]
+    preset_id: Option<Option<Uuid>>,
 }
 
 pub async fn patch_conversation(
@@ -144,10 +198,18 @@ pub async fn patch_conversation(
             model: b.model.as_deref(),
             system_prompt: b.system_prompt.as_deref(),
             active_leaf,
+            folder_id: b.folder_id,
+            preset_id: b.preset_id,
         },
     )
     .await?;
+    // Selecting a preset also adopts its params (model/system prompt stay as set).
+    let c = match b.preset_id {
+        Some(p) => crate::workspace::set_conversation_params(&mut tx, c.id, p).await?,
+        None => c,
+    };
     tx.commit().await?;
+    st.events.publish(u.user.id, "conversation.updated", json!({ "conversation_id": id }));
     if active_leaf.is_some() {
         let messages = store::branch_to(&all, c.active_leaf);
         return Ok(Json(json!({ "conversation": c, "messages": messages })));
@@ -159,6 +221,9 @@ pub async fn delete_conversation(State(st): State<AppState>, u: AuthUser, Path(i
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
     let gone = store::delete_conversation(&mut tx, id).await?;
     tx.commit().await?;
+    if gone {
+        st.events.publish(u.user.id, "conversation.updated", json!({ "conversation_id": id, "deleted": true }));
+    }
     if gone { Ok(StatusCode::NO_CONTENT) } else { Err(ApiError::NotFound) }
 }
 
@@ -173,6 +238,9 @@ pub struct SendMessage {
     /// `false` returns 202 with the run id; follow it at `/v1/runs/{id}/events`.
     #[serde(default = "yes")]
     stream: bool,
+    /// Files and knowledge bases: `[{"type": "file"|"knowledge", "id": …}]`.
+    #[serde(default)]
+    attachments: Vec<Attachment>,
 }
 fn yes() -> bool {
     true
@@ -212,6 +280,8 @@ async fn start_reply(
     let model = model.filter(|m| !m.is_empty()).unwrap_or(&conv.model).to_string();
     let all = store::all_messages(&mut tx, conversation_id).await?;
     let branch = store::branch_to(&all, Some(parent.id));
+    // Remote-control conversation: tools run on the user's computer.
+    let agent_session = agent::by_conversation(&mut tx, conversation_id).await?;
     let run_id = new_id();
     let asst = store::begin_assistant(&mut tx, owner, conversation_id, parent.id, &model, run_id, idem).await?;
     tx.commit().await?;
@@ -230,12 +300,25 @@ async fn start_reply(
             owner,
             conversation_id,
             assistant_message_id: asst,
-            history: history(conv.system_prompt.as_deref(), &branch),
+            history: match &agent_session {
+                Some(s) => {
+                    let mut sys = agent::system_prompt(s);
+                    if let Some(extra) = conv.system_prompt.as_deref().filter(|p| !p.trim().is_empty()) {
+                        sys = format!("{sys}\n\n{extra}");
+                    }
+                    agent::history(sys, &branch)
+                }
+                None => history(conv.system_prompt.as_deref(), &branch),
+            },
+            branch_ids: crate::compact::branch_ids(&branch),
             needs_title: conv.title.is_none(),
-            tools: st.cfg.tools_enabled,
-            sandbox: st.cfg.tools_enabled && sandbox,
+            tools: st.cfg.tools_enabled || agent_session.is_some(),
+            sandbox: st.cfg.tools_enabled && sandbox && agent_session.is_none(),
+            remote: agent_session.as_ref().map(|s| agent::RemoteCtx { session_id: s.id, host: s.host.clone() }),
+            rag_scope: branch_scope(st, &branch),
             model,
             created,
+            autonomy: Default::default(),
         },
     ))
 }
@@ -275,6 +358,11 @@ pub async fn send_message(
         }
     }
     let conv = store::get_conversation(&mut tx, conversation_id).await?;
+    if let Some(run) = st.runs.active_in(u.user.id, conversation_id) {
+        if agent::by_conversation(&mut tx, conversation_id).await?.is_some() {
+            return Err(ApiError::Conflict(format!("the agent is still working (run {run}); stop it or wait")));
+        }
+    }
     let parent = match b.parent_id {
         Some(p) => {
             let m = store::get_message(&mut tx, p).await?;
@@ -285,9 +373,10 @@ pub async fn send_message(
         }
         None => conv.active_leaf,
     };
-    let user_msg = store::insert_user_message(&mut tx, u.user.id, conversation_id, parent, &b.content).await?;
+    let mut user_msg = store::insert_user_message(&mut tx, u.user.id, conversation_id, parent, &b.content).await?;
+    attach(&st, &mut tx, &mut user_msg, &b.attachments).await?;
     let created = json!({ "user_message": user_msg });
-    let run = start_reply(&st, tx, u.user.id, conversation_id, &user_msg, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user)).await?;
+    let run = start_reply(&st, tx, u.user.id, conversation_id, &user_msg, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user).await).await?;
     let first = run_created(&run);
     Ok(respond(run, first, b.stream))
 }
@@ -326,7 +415,7 @@ pub async fn regenerate(
     let parent_id = m.parent_id.ok_or_else(|| ApiError::BadRequest("reply has no prompt".into()))?;
     let parent = store::get_message(&mut tx, parent_id).await?;
     let created = json!({ "regenerated_from": id });
-    let run = start_reply(&st, tx, u.user.id, m.conversation_id, &parent, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user)).await?;
+    let run = start_reply(&st, tx, u.user.id, m.conversation_id, &parent, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user).await).await?;
     let first = run_created(&run);
     Ok(respond(run, first, b.stream))
 }
@@ -335,6 +424,8 @@ pub async fn regenerate(
 pub struct Edit {
     content: String,
     model: Option<String>,
+    /// Replace the attachments; omitted keeps the original message's.
+    attachments: Option<Vec<Attachment>>,
     #[serde(default = "yes")]
     stream: bool,
 }
@@ -361,9 +452,14 @@ pub async fn edit(
     if m.role != "user" {
         return Err(ApiError::BadRequest("only your own messages can be edited".into()));
     }
-    let user_msg = store::insert_user_message(&mut tx, u.user.id, m.conversation_id, m.parent_id, &b.content).await?;
+    let mut user_msg = store::insert_user_message(&mut tx, u.user.id, m.conversation_id, m.parent_id, &b.content).await?;
+    let atts = match b.attachments {
+        Some(a) => a,
+        None => m.attachments.clone().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default(),
+    };
+    attach(&st, &mut tx, &mut user_msg, &atts).await?;
     let created = json!({ "user_message": user_msg, "edited_from": id });
-    let run = start_reply(&st, tx, u.user.id, m.conversation_id, &user_msg, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user)).await?;
+    let run = start_reply(&st, tx, u.user.id, m.conversation_id, &user_msg, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user).await).await?;
     let first = run_created(&run);
     Ok(respond(run, first, b.stream))
 }
@@ -418,6 +514,7 @@ async fn events_response(st: &AppState, u: &AuthUser, id: Uuid, after: u64) -> A
 
 pub async fn cancel_run(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     if st.runs.cancel(id, u.user.id) {
+        crate::mcp::elicitation::cancel_run(&st, u.user.id, id).await;
         return Ok(StatusCode::ACCEPTED);
     }
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;

@@ -29,7 +29,7 @@ export function toast(message, type = 'error') {
   );
   node.querySelector('.toast-close').addEventListener('click', () => node.remove());
   stack.append(node);
-  window.setTimeout(() => node.remove(), 7000);
+  if (type !== 'error') window.setTimeout(() => node.remove(), 7000);
 }
 
 export function debounce(fn, wait = 250) {
@@ -94,6 +94,9 @@ export function sortConversations(list) {
 }
 
 let modalSeq = 0;
+let modalBackground = [];
+let modalOverflow = '';
+let modalInvoker = null;
 
 export function openModal({ title, content, onClose, wide = false }) {
   const root = document.getElementById('modal-root');
@@ -103,11 +106,24 @@ export function openModal({ title, content, onClose, wide = false }) {
   const closeButton = h('button', { class: 'modal-close', type: 'button', 'aria-label': 'Close', text: '×' });
   const body = h('div', { class: 'modal-body' });
   if (content) body.append(content);
-  const dialog = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
+  const dialog = h('div', { class: `modal${wide ? ' modal-wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id },
     h('div', { class: 'modal-header' }, h('h2', { id, text: title || '' }), closeButton),
     body,
   );
   const overlay = h('div', { class: 'modal-overlay' }, dialog);
+  if (!root.children.length) {
+    modalInvoker = previous;
+    modalOverflow = document.body.style.overflow;
+    // Isolate every sibling along the path to the dialog root, preserving prior state.
+    for (let branch = root; branch !== document.body; branch = branch.parentElement) {
+      for (const sibling of branch.parentElement.children) {
+        if (sibling === branch) continue;
+        modalBackground.push([sibling, sibling.inert]);
+        sibling.inert = true;
+      }
+    }
+  }
+  for (const layer of root.children) layer.inert = true;
   root.append(overlay);
   root.hidden = false;
   document.body.style.overflow = 'hidden';
@@ -116,23 +132,35 @@ export function openModal({ title, content, onClose, wide = false }) {
   const close = () => {
     if (closed) return;
     closed = true;
+    const wasTop = root.lastElementChild === overlay;
     overlay.remove();
     if (!root.children.length) {
       root.hidden = true;
-      document.body.style.overflow = '';
+      document.body.style.overflow = modalOverflow;
+      for (const [element, inert] of modalBackground) element.inert = inert;
+      modalBackground = [];
+    } else {
+      root.lastElementChild.inert = false;
     }
-    document.removeEventListener('keydown', onKey);
-    if (previous && typeof previous.focus === 'function') previous.focus();
+    document.removeEventListener('keydown', onKey, true);
+    root.removeEventListener('mousedown', onBackdrop);
+    if (wasTop) {
+      const target = previous?.isConnected && !previous.closest('[inert]') ? previous
+        : root.lastElementChild?.querySelector('.modal-close') || modalInvoker;
+      if (target?.isConnected && !target.closest('[inert]')) target.focus();
+    }
+    if (!root.children.length) modalInvoker = null;
     if (onClose) onClose();
   };
 
   const focusables = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
-    .filter((el) => !el.disabled && el.offsetParent !== null);
+    .filter((el) => !el.disabled && !el.closest('[inert]') && el.offsetParent !== null);
 
   const onKey = (event) => {
     if (root.lastElementChild !== overlay) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopImmediatePropagation();
       close();
       return;
     }
@@ -141,7 +169,10 @@ export function openModal({ title, content, onClose, wide = false }) {
     if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    if (!dialog.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -150,13 +181,15 @@ export function openModal({ title, content, onClose, wide = false }) {
     }
   };
 
+  const onBackdrop = (event) => {
+    if (root.lastElementChild === overlay && (event.target === root || event.target === overlay)) close();
+  };
+
   closeButton.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
-  root.addEventListener('mousedown', (event) => {
-    if (event.target === root && root.lastElementChild === overlay) close();
-  });
-  document.addEventListener('keydown', onKey);
+  root.addEventListener('mousedown', onBackdrop);
+  document.addEventListener('keydown', onKey, true);
   window.setTimeout(() => {
+    if (closed || root.lastElementChild !== overlay) return;
     const items = focusables();
     (items[0] || closeButton).focus();
   }, 0);

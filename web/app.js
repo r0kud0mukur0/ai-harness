@@ -2,7 +2,24 @@ import { request, getToken, setToken, clearToken, onUnauthorized } from './api.j
 import { Chat } from './chat.js';
 import { Sidebar } from './sidebar.js';
 import { openSettings } from './settings.js';
-import { toast, browserName, FALLBACK_MODELS } from './ui.js';
+import { openMcp, resetMcp } from './mcp.js';
+import { Remote } from './remote.js';
+import { openInbox, openJobs, startInboxBadge } from './autonomy.js';
+import { openShip } from './ship.js';
+import { openKnowledge } from './knowledge.js';
+import { startLearningEvents } from './learning.js';
+import { toast, browserName, FALLBACK_MODELS, h } from './ui.js';
+import { googleAvailable, startGoogleSignIn, completeGoogleSignIn } from './oauth.js';
+import { openAdmin } from './admin.js';
+import { openLibrary, loadPresets } from './library.js';
+import { FolderBar } from './chatmeta.js';
+import { SlashPrompts } from './slash.js';
+import { requirePasswordChange } from './passwordgate.js';
+import { Artifacts } from './artifacts.js';
+import { requestedArtifact } from './artifact-pwa.js';
+import { openMeetings } from './meetings.js';
+import { openPlan, openCaptures, resetLifeOS } from './lifeos.js';
+import { openActivity } from './activity.js';
 
 const authScreen = document.getElementById('auth-screen');
 const authForm = document.getElementById('auth-form');
@@ -17,40 +34,57 @@ const authError = document.getElementById('auth-error');
 const authSub = document.getElementById('auth-sub');
 
 const shell = document.getElementById('shell');
+const main = document.querySelector('.main');
 const newChatButton = document.getElementById('new-chat');
+const artifactsButton = document.getElementById('artifacts-btn');
 const settingsButton = document.getElementById('settings-btn');
 const settingsTopButton = document.getElementById('settings-top-btn');
 const searchInput = document.getElementById('search');
 const menuButton = document.getElementById('menu-btn');
 const drawerScrim = document.getElementById('drawer-scrim');
+const inboxButton = document.getElementById('inbox-btn');
+const inboxBadge = document.getElementById('inbox-badge');
+const jobsButton = document.getElementById('jobs-btn');
+let inboxPoll = null;
+const authGoogle = document.getElementById('auth-google');
+const authGoogleButton = document.getElementById('auth-google-btn');
+const presetSelect = document.getElementById('preset-select');
 
 let user = null;
 let authMode = 'signin';
 let authBusy = false;
+let artifactsOpen = false;
+// Only an expired-session reauthentication keeps a draft, in memory and bound
+// to the same account. Explicit sign-out still clears it.
+let suspendedDraft = null;
 
 const sidebar = new Sidebar({
   onOpen: (id) => {
+    if (!showChat()) return;
     closeDrawer();
     chat.openConversation(id);
   },
   onRenamed: (id, title) => {
-    if (chat.conversationId === id) {
+    if (!artifactsOpen && chat.conversationId === id) {
       chat.titleEl.textContent = title || 'New chat';
       setDocumentTitle(title);
     }
   },
   onArchived: (id) => {
-    if (chat.conversationId === id) chat.titleEl.textContent = chat.conversation?.title || 'New chat';
+    if (!artifactsOpen && chat.conversationId === id) chat.titleEl.textContent = chat.conversation?.title || 'New chat';
   },
   onDeleted: (id) => {
-    if (chat.conversationId === id) chat.newChat();
+    if (chat.conversationId === id) {
+      chat.newChat();
+      if (artifactsOpen) artifacts.setTitle(artifacts.artifact?.title || 'Artifacts');
+    }
   },
 });
 
 const chat = new Chat({
   onTitle: (id, title) => {
     if (id) sidebar.updateTitle(id, title);
-    if (chat.conversationId === id) {
+    if (!artifactsOpen && chat.conversationId === id) {
       chat.titleEl.textContent = title || 'New chat';
       setDocumentTitle(title);
     }
@@ -58,16 +92,88 @@ const chat = new Chat({
   onConversation: (conversation) => {
     if (!conversation) return;
     sidebar.upsert(conversation);
-    if (chat.conversationId === conversation.id) {
+    if (!artifactsOpen && chat.conversationId === conversation.id) {
       chat.titleEl.textContent = conversation.title || 'New chat';
       setDocumentTitle(conversation.title);
     }
   },
   onActive: (id) => sidebar.setActive(id),
   onStreaming: () => {},
+  onDetail: (detail) => remote.setDetail(detail),
+  onNewChat: () => { presetSelect.value = ''; },
+  newChatOptions: () => {
+    const options = {};
+    if (presetSelect.value) options.preset_id = presetSelect.value;
+    const folder = folderBar.filter.folder_id;
+    if (folder && folder !== 'none') options.folder_id = folder;
+    return options;
+  },
 });
 
-onUnauthorized(() => showAuth());
+const artifacts = new Artifacts({
+  onTitle: (title) => {
+    if (!artifactsOpen) return;
+    chat.titleEl.textContent = title;
+    setDocumentTitle(title);
+  },
+});
+
+function showArtifacts() {
+  closeDrawer();
+  artifactsOpen = true;
+  main.classList.add('artifacts-open');
+  artifacts.open();
+}
+
+function showChat(force = false) {
+  if (!artifacts.stop(force)) return false;
+  artifactsOpen = false;
+  main.classList.remove('artifacts-open');
+  const title = chat.conversation?.title || 'New chat';
+  chat.titleEl.textContent = title;
+  setDocumentTitle(chat.conversation?.title || '');
+  return true;
+}
+
+const remote = new Remote({
+  chat,
+  sidebar,
+  onOpen: (id) => { if (!showChat()) return; closeDrawer(); chat.openConversation(id); },
+});
+
+const folderBar = new FolderBar({
+  container: document.getElementById('folder-bar'),
+  onChange: (filter) => sidebar.setFilter(filter),
+});
+sidebar.callbacks.onTagsChanged = () => folderBar.load();
+
+const slash = new SlashPrompts({
+  textarea: document.getElementById('composer-input'),
+  form: document.getElementById('composer'),
+});
+
+async function loadPresetOptions() {
+  const presets = await loadPresets();
+  const current = presetSelect.value;
+  presetSelect.replaceChildren(
+    h('option', { value: '', text: 'No preset' }),
+    ...presets.map((preset) => h('option', { value: preset.id, text: preset.name })),
+  );
+  presetSelect.value = presets.some((preset) => preset.id === current) ? current : '';
+  presetSelect.hidden = presets.length === 0;
+}
+
+// A preset only applies when the chat is created; hide the picker once it exists.
+presetSelect.addEventListener('change', () => {
+  if (chat.conversationId && presetSelect.value) {
+    toast('Presets apply to new chats. Start a new chat to use this one.', 'info');
+  }
+});
+
+onUnauthorized(() => showAuth(true));
+window.addEventListener('beforeunload', (event) => {
+  if (suspendedDraft) { event.preventDefault(); event.returnValue = ''; }
+});
 
 function setDocumentTitle(title) {
   document.title = title ? `${title} · AI Harness` : 'AI Harness';
@@ -79,17 +185,46 @@ function setAuthMode(mode) {
   authRegister.hidden = !register;
   authSub.textContent = register ? 'Redeem an invite to create your account' : 'Sign in to continue';
   authSubmit.textContent = register ? 'Create account' : 'Sign in';
-  authToggle.textContent = register ? 'Already have an account?' : 'Have an invite?';
+  authToggle.textContent = register ? 'Already have an account?' : 'Have an invite code?';
   authPassword.autocomplete = register ? 'new-password' : 'current-password';
   authPassword.minLength = register ? 10 : 0;
   authError.textContent = '';
+  authGoogleButton.textContent = register ? 'Create account with Google' : 'Continue with Google';
 }
 
-function showAuth() {
+googleAvailable().then((available) => { authGoogle.hidden = !available; });
+
+authGoogleButton.addEventListener('click', async () => {
+  const invite = authInvite.value.trim();
+  if (authMode === 'register' && !invite) {
+    authError.textContent = 'Enter the invite code first.';
+    return;
+  }
+  try {
+    await startGoogleSignIn({ invite: authMode === 'register' ? invite : undefined });
+  } catch (error) {
+    authError.textContent = error.message || "Can't start Google sign-in";
+  }
+});
+
+function showAuth(reauthenticate = false) {
+  if (reauthenticate && user && artifacts.dirty && artifacts.artifact) {
+    suspendedDraft = { owner: user.id, id: artifacts.artifact.id, document: structuredClone(artifacts.document), revision: artifacts.baseRevision };
+  } else if (!reauthenticate) suspendedDraft = null;
+  resetLifeOS();
+  resetMcp();
+  inboxPoll?.stop();
+  inboxPoll = null;
+  stopLearning?.();
+  stopLearning = null;
   clearToken();
   user = null;
+  artifacts.stop(true);
+  artifactsOpen = false;
+  main.classList.remove('artifacts-open');
   window.clearTimeout(chat.reloadTimer);
   chat.abortStream();
+  remote.stop();
   sidebar.conversations = [];
   sidebar.nextBefore = null;
   sidebar.render();
@@ -100,10 +235,30 @@ function showAuth() {
   authEmail.focus();
 }
 
+let stopLearning = null;
+
+function followLearning() {
+  stopLearning?.();
+  stopLearning = startLearningEvents((card, kind) => {
+    if (card.conversation_id && card.conversation_id === chat.conversationId) chat.addLearned(card);
+    else if (kind === 'learning.learned' && card.status === 'pending') toast('Harness has something to remember that needs your approval (Settings → Memory & skills).', 'info');
+  });
+}
+
 async function bootstrap() {
   try {
     const me = await request('/v1/me');
     user = me.user;
+    if (user?.must_change_password) {
+      authScreen.hidden = true;
+      const changed = await requirePasswordChange();
+      if (!changed) {
+        try { await request('/v1/auth/logout', { method: 'POST' }); } catch { /* already gone */ }
+        showAuth();
+        return;
+      }
+      user = (await request('/v1/me')).user;
+    }
     let models = FALLBACK_MODELS;
     let defaultModel = '';
     try {
@@ -117,11 +272,34 @@ async function bootstrap() {
     authScreen.hidden = true;
     shell.hidden = false;
     chat.newChat();
+    remote.start();
+    followLearning();
+    inboxPoll?.stop();
+    inboxPoll = startInboxBadge(inboxBadge, () => {});
+    openFromLocation();
+    folderBar.load();
+    loadPresetOptions();
     await sidebar.load(true);
+    const artifactId = requestedArtifact();
+    if (artifactId) {
+      artifactsOpen = true;
+      main.classList.add('artifacts-open');
+      artifacts.root.hidden = false;
+      await artifacts.openArtifact(artifactId);
+      const draft = suspendedDraft;
+      suspendedDraft = null;
+      if (draft && draft.owner === user.id && draft.id === artifacts.artifact?.id) {
+        artifacts.document = draft.document;
+        artifacts.baseRevision = draft.revision;
+        artifacts.dirty = true;
+        artifacts.renderEditorPreservingDraft();
+        await artifacts.poll();
+      }
+    }
   } catch (error) {
     if (error && error.name === 'AbortError') return;
-    showAuth();
-    if (error && error.status !== 401) toast(error.message || "Can't reach Harness");
+    showAuth(true);
+    if (error && error.status !== 401) toast(error.message || "Can't reach the server");
   }
 }
 
@@ -167,7 +345,9 @@ authForm.addEventListener('submit', async (event) => {
     authPassword.value = '';
     await bootstrap();
   } catch (error) {
-    authError.textContent = error.message || "Can't reach Harness";
+    authError.textContent = error.code === 'tailscale_required'
+      ? (error.message || 'The server only accepts Tailscale connections. Use its .ts.net address with Tailscale on.')
+      : (error.message || "Can't reach the server");
   } finally {
     authBusy = false;
     authSubmit.disabled = false;
@@ -175,55 +355,165 @@ authForm.addEventListener('submit', async (event) => {
   }
 });
 
+artifactsButton.addEventListener('click', showArtifacts);
+
 newChatButton.addEventListener('click', () => {
+  if (!showChat()) return;
   closeDrawer();
   chat.newChat();
+});
+
+document.getElementById('meetings-btn').addEventListener('click', () => {
+  closeDrawer();
+  openMeetings({ models: chat.models, defaultModel: chat.defaultModel, onOpenArtifact: async (id) => {
+    if (artifacts.artifact?.id !== id && !artifacts.canReplace()) return false;
+    closeDrawer(); artifactsOpen = true; main.classList.add('artifacts-open'); artifacts.root.hidden = false;
+    await artifacts.openArtifact(id, { force: true });
+    return artifacts.artifact?.id === id;
+  } });
 });
 
 function openSettingsModal() {
   openSettings({
     user,
+    onMcp: () => openMcp({ user, onAttach: file => { showChat(); chat.attachments.addStoredFile(file); } }),
+    onGoogle: !authGoogle.hidden,
+    onLibrary: () => openLibrary({ onChanged: () => { slash.refresh(); loadPresetOptions(); } }),
+    onAdmin: () => openAdmin({ currentUser: user }),
     onSignOut: () => showAuth(),
     onDeleted: () => showAuth(),
     onUserChanged: (updated) => { user = updated; },
+    onLearned: (card) => chat.addLearned(card),
   });
 }
 
-settingsButton.addEventListener('click', openSettingsModal);
-settingsTopButton.addEventListener('click', openSettingsModal);
-
-function openDrawer() {
-  shell.classList.add('sidebar-open');
-  menuButton.setAttribute('aria-expanded', 'true');
+function openConversationById(id) {
+  if (!showChat()) return;
+  closeDrawer();
+  chat.openConversation(id);
 }
 
-function closeDrawer() {
+// Deep link: /#c=<conversation id> (used by notifications and the inbox).
+function openFromLocation() {
+  const m = /[#&]c=([0-9a-f-]{36})/i.exec(window.location.hash || '');
+  if (m) {
+    history.replaceState(null, '', window.location.pathname);
+    openConversationById(m[1]);
+  }
+}
+window.addEventListener('hashchange', () => { if (user) openFromLocation(); });
+
+inboxButton.addEventListener('click', () => {
+  closeDrawer();
+  openInbox({
+    onOpenConversation: openConversationById,
+    onUnreadChanged: () => inboxPoll?.refresh(),
+  });
+});
+jobsButton.addEventListener('click', () => {
+  closeDrawer();
+  openJobs({ user, onOpenConversation: openConversationById });
+});
+document.getElementById('ship-btn').addEventListener('click', () => { closeDrawer(); openShip(); });
+document.getElementById('plan-btn').addEventListener('click', () => { closeDrawer(); openPlan(); });
+document.getElementById('captures-btn').addEventListener('click', () => { closeDrawer(); openCaptures(); });
+document.getElementById('mcp-btn').addEventListener('click', () => { closeDrawer(); openMcp({ user, onAttach: file => { showChat(); chat.attachments.addStoredFile(file); } }); });
+document.getElementById('activity-btn').addEventListener('click', () => {
+  closeDrawer();
+  openActivity({
+    onOpenConversation: openConversationById,
+    onOpenMeetings: () => openMeetings({ models: chat.models, defaultModel: chat.defaultModel }),
+    onOpenCaptures: () => openCaptures(),
+  });
+});
+
+settingsButton.addEventListener('click', openSettingsModal);
+document.getElementById('knowledge-btn').addEventListener('click', () => {
+  closeDrawer();
+  openKnowledge({ user });
+});
+settingsTopButton.addEventListener('click', openSettingsModal);
+
+const compactView = window.matchMedia('(max-width: 800px)');
+const sidebarEl = document.getElementById('sidebar');
+const mainEl = document.querySelector('.main');
+
+function syncDrawer() {
+  const compact = compactView.matches;
+  const open = compact && shell.classList.contains('sidebar-open');
+  sidebarEl.inert = compact && !open;
+  mainEl.inert = open;
+  if (compact && !open) sidebarEl.setAttribute('aria-hidden', 'true');
+  else sidebarEl.removeAttribute('aria-hidden');
+  menuButton.setAttribute('aria-expanded', String(open));
+  menuButton.setAttribute('aria-label', open ? 'Close sidebar' : 'Open sidebar');
+  if (open) {
+    sidebarEl.setAttribute('role', 'dialog');
+    sidebarEl.setAttribute('aria-modal', 'true');
+  } else {
+    sidebarEl.removeAttribute('role');
+    sidebarEl.removeAttribute('aria-modal');
+  }
+}
+
+function openDrawer() {
+  if (!compactView.matches) return;
+  shell.classList.add('sidebar-open');
+  syncDrawer();
+  searchInput.focus();
+}
+
+function closeDrawer(restoreFocus = true) {
+  const wasOpen = shell.classList.contains('sidebar-open');
   shell.classList.remove('sidebar-open');
-  menuButton.setAttribute('aria-expanded', 'false');
+  syncDrawer();
+  if (wasOpen && restoreFocus && compactView.matches) menuButton.focus();
 }
 
 menuButton.addEventListener('click', () => {
   if (shell.classList.contains('sidebar-open')) closeDrawer();
   else openDrawer();
 });
-drawerScrim.addEventListener('click', closeDrawer);
+drawerScrim.addEventListener('click', () => closeDrawer());
+compactView.addEventListener('change', () => {
+  if (!compactView.matches) shell.classList.remove('sidebar-open');
+  syncDrawer();
+});
+syncDrawer();
 
 document.addEventListener('keydown', (event) => {
+  if (!document.getElementById('modal-root').hidden) return;
   const mod = event.metaKey || event.ctrlKey;
   if (mod && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     if (shell.hidden) return;
-    if (window.matchMedia('(max-width: 800px)').matches) openDrawer();
+    if (compactView.matches) openDrawer();
     searchInput.focus();
     searchInput.select();
     return;
   }
   if (mod && event.shiftKey && event.key.toLowerCase() === 'o') {
     event.preventDefault();
-    if (shell.hidden) return;
+    if (shell.hidden || !showChat()) return;
     closeDrawer();
     chat.newChat();
     return;
+  }
+  if (event.key === 'Tab' && compactView.matches && shell.classList.contains('sidebar-open') && document.getElementById('modal-root').hidden) {
+    const items = [...sidebarEl.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.closest('[inert]') && el.offsetParent !== null);
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!sidebarEl.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
   }
   if (event.key === 'Escape') {
     closeDrawer();
@@ -231,5 +521,21 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-if (getToken()) bootstrap();
-else showAuth();
+async function start() {
+  try {
+    const grant = await completeGoogleSignIn();
+    if (grant?.token) {
+      setToken(grant.token);
+      await bootstrap();
+      return;
+    }
+  } catch (error) {
+    showAuth();
+    authError.textContent = error.message || 'Google sign-in failed.';
+    return;
+  }
+  if (getToken()) bootstrap();
+  else showAuth();
+}
+
+start();

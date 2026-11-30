@@ -1,0 +1,45 @@
+.share-page { min-height: 100dvh; display: flex; flex-direction: column; }
+
+.share-header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 20px; border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.share-brand { width: 32px; height: 32px; border-radius: 8px; flex: 0 0 auto; }
+.share-heading { min-width: 0; }
+.share-title {
+  margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.share-meta {
+  margin: 2px 0 0; color: var(--text-soft); font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.share-main { flex: 1; padding: 28px 20px 40px; }
+.share-messages {
+  max-width: var(--reading-width); margin: 0 auto;
+  display: flex; flex-direction: column; gap: 26px;
+}
+.share-message { display: flex; flex-direction: column; }
+.share-message.user { align-items: flex-end; }
+.share-message.assistant { width: 100%; }
+.share-message .answer { width: 100%; }
+.share-status {
+  max-width: var(--reading-width); margin: 0 auto; padding: 36px 0;
+  color: var(--text-soft); text-align: center;
+}
+.share-empty { max-width: var(--reading-width); margin: 0 auto; text-align: center; }
+
+.share-footer {
+  max-width: var(--reading-width); margin: 0 auto;
+  padding: 16px 20px 28px; border-top: 1px solid var(--border);
+  color: var(--text-soft); font-size: 12.5px; text-align: center;
+}
+
+@media (max-width: 700px) {
+  .share-header { padding: 12px 14px; }
+  .share-main { padding: 20px 14px 32px; }
+  .share-messages { gap: 22px; }
+  .share-footer { padding: 14px 14px 24px; }
+}

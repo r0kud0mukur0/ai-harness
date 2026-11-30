@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat scroll tests</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; }
+    #messages { height: 180px; overflow-y: auto; border: 1px solid #bbb; padding: 12px; }
+    #message-list { display: flex; flex-direction: column; gap: 16px; }
+    .message-actions, .msg-head, .msg-status, .tools, .sources, .typing { display: none; }
+    #summary { font-weight: 600; }
+    .pass { color: #167a44; }
+    .fail { color: #b42318; }
+  </style>
+</head>
+<body>
+  <h1>Chat scroll tests</h1>
+  <div id="summary">Running…</div>
+  <ol id="results"></ol>
+  <div id="empty-state" hidden></div>
+  <div id="chat-title"></div>
+  <div id="messages" tabindex="0">
+    <div id="message-list"></div>
+  </div>
+  <button id="jump-latest" type="button" hidden>Jump to latest ↓</button>
+  <form id="composer">
+    <textarea id="composer-input"></textarea>
+    <select id="model-select"></select>
+    <button id="send-btn" type="submit">Send</button>
+    <button id="stop-btn" type="button" hidden>Stop</button>
+  </form>
+  <script type="module">
+    import { Chat } from '../../web/chat.js';
+
+    const chat = new Chat();
+    const el = chat.messagesEl;
+    const results = [];
+    const longText = Array.from({ length: 70 }, (_, i) => `Paragraph ${i}: streamed reply content keeps the conversation moving.`).join('\n\n');
+    let failures = 0;
+
+    function assert(condition, message) {
+      if (!condition) throw new Error(message);
+    }
+
+    function atBottom() {
+      return el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+    }
+
+    function settle() {
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+
+    async function reset() {
+      chat.messages = [{
+        id: 'a1', conversation_id: 'c1', role: 'assistant', content: longText,
+        thinking: '', model: '', status: 'streaming', sibling_ids: ['a1'],
+      }];
+      chat.assistantId = 'a1';
+      chat.renderMessages();
+      chat.scrollToBottom(true);
+      await settle();
+    }
+
+    async function pause() {
+      el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 320);
+      await settle();
+      assert(!chat.stick, 'expected scrolling up to pause following');
+      assert(!chat.jumpEl.hidden, 'expected Jump to latest to be visible');
+    }
+
+    async function test(name, run) {
+      try {
+        await reset();
+        await run();
+        results.push({ name, ok: true });
+      } catch (error) {
+        failures++;
+        results.push({ name, ok: false, error });
+      }
+    }
+
+    await test('initial load follows the latest reply', async () => {
+      assert(chat.stick, 'expected initial following');
+      assert(atBottom(), 'expected initial scroll at the bottom');
+    });
+
+    await test('a long streamed chunk keeps a following reader at the bottom', async () => {
+      chat.messages[0].content += `\n\n${longText}`;
+      chat.updateStreamingNode();
+      await settle();
+      assert(chat.stick, 'streamed growth disabled following');
+      assert(atBottom(), 'streamed growth left the reader above the bottom');
+    });
+
+    await test('a full rerender follows without needing another event', async () => {
+      chat.messages[0].content += `\n\n${longText}`;
+      chat.renderMessages();
+      await settle();
+      assert(chat.stick, 'full rerender disabled following');
+      assert(atBottom(), 'full rerender did not reach the bottom');
+    });
+
+    await test('a paused reader stays put across streaming and full rerenders', async () => {
+      await pause();
+      const top = el.scrollTop;
+      chat.messages[0].content += `\n\n${longText}`;
+      chat.updateStreamingNode();
+      await settle();
+      assert(Math.abs(el.scrollTop - top) < 1, 'streaming moved the paused reader');
+      chat.renderMessages();
+      await settle();
+      assert(Math.abs(el.scrollTop - top) < 1, 'full rerender moved the paused reader');
+      assert(!chat.stick, 'updates resumed following without user intent');
+    });
+
+    await test('delayed layout growth follows only when enabled', async () => {
+      const answer = chat.listEl.querySelector('.answer');
+      const block = document.createElement('div');
+      block.style.height = '500px';
+      answer.append(block);
+      await settle();
+      assert(atBottom(), 'delayed growth did not keep the follower at the bottom');
+      await pause();
+      const top = el.scrollTop;
+      block.style.height = '900px';
+      await settle();
+      assert(Math.abs(el.scrollTop - top) < 1, 'delayed growth moved the paused reader');
+    });
+
+    await test('returning to the bottom resumes following', async () => {
+      await pause();
+      el.scrollTop = el.scrollHeight;
+      await settle();
+      assert(chat.stick, 'returning to the bottom did not resume following');
+      assert(chat.jumpEl.hidden, 'Jump to latest stayed visible at the bottom');
+      chat.messages[0].content += `\n\n${longText}`;
+      chat.updateStreamingNode();
+      await settle();
+      assert(atBottom(), 'resumed follower missed the next update');
+    });
+
+    await test('Jump to latest deliberately resumes following', async () => {
+      await pause();
+      chat.jumpEl.click();
+      await settle();
+      assert(chat.stick, 'Jump to latest did not resume following');
+      assert(atBottom(), 'Jump to latest did not reach the bottom');
+      assert(chat.jumpEl.hidden, 'Jump to latest stayed visible after the jump');
+    });
+
+    const list = document.getElementById('results');
+    for (const result of results) {
+      const item = document.createElement('li');
+      item.className = result.ok ? 'pass' : 'fail';
+      item.textContent = `${result.ok ? 'PASS' : 'FAIL'} — ${result.name}`;
+      if (!result.ok) item.append(document.createElement('pre'));
+      if (!result.ok) item.lastChild.textContent = String(result.error?.stack || result.error);
+      list.append(item);
+    }
+    document.getElementById('summary').textContent = `${results.length - failures} passed, ${failures} failed`;
+    document.getElementById('summary').className = failures ? 'fail' : 'pass';
+    document.title = `${failures ? 'FAIL' : 'PASS'} · Chat scroll tests`;
+    window.chatFollowTest = { chat, reset, pause, settle, atBottom, longText };
+  </script>
+</body>
+</html>

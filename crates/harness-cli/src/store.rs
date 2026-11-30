@@ -17,10 +17,21 @@ use serde::{Deserialize, Serialize};
 
 const SERVICE: &str = "harness-cli";
 
+/// How the CLI reaches the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Connection {
+    Direct,
+    Cloudflare,
+    Tailscale,
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub server: Option<String>,
+    #[serde(default)]
+    pub connection: Option<Connection>,
     #[serde(default)]
     pub service_token_id: Option<String>,
     #[serde(default)]
@@ -30,6 +41,9 @@ pub struct Config {
     /// Conversation `harness-cli chat -c` continues.
     #[serde(default)]
     pub last_conversation: Option<String>,
+    /// `harness-cli agent -c`: "<server>|<folder>" -> agent conversation id.
+    #[serde(default)]
+    pub agent_sessions: BTreeMap<String, String>,
 }
 
 fn dir() -> anyhow::Result<PathBuf> {

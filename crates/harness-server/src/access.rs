@@ -98,13 +98,25 @@ impl AccessVerifier {
     }
 }
 
-/// Middleware: reject requests without a valid Access JWT (except `/healthz`).
+/// Middleware: reject requests without a valid Access JWT (except `/healthz` and `/v1/info`).
 pub async fn require_access(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
     let Some(verifier) = st.access.as_ref() else { return next.run(req).await };
+    // The Tailscale gate already accepted this request.
+    if req.extensions().get::<crate::tailscale::TailscaleUser>().is_some() {
+        return next.run(req).await;
+    }
     if req.uri().path() == "/healthz" {
         return next.run(req).await;
     }
     let token = req.headers().get("cf-access-jwt-assertion").and_then(|v| v.to_str().ok());
+    if req.uri().path() == "/v1/info" {
+        if let Some(t) = token {
+            if let Some(claims) = verifier.verify(t).await {
+                req.extensions_mut().insert(claims);
+            }
+        }
+        return next.run(req).await;
+    }
     match token {
         Some(t) => match verifier.verify(t).await {
             Some(claims) => {

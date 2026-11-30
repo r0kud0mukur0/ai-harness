@@ -21,8 +21,13 @@ pub struct User {
     pub name: String,
     pub role: String,
     pub disabled: bool,
+    pub must_change_password: bool,
     pub created_at: DateTime<Utc>,
     pub last_login_at: Option<DateTime<Utc>>,
+    /// Created by the OpenWebUI importer and not signed in yet.
+    pub placeholder: bool,
+    pub google_linked: bool,
+    pub avatar_url: Option<String>,
 }
 
 impl User {
@@ -31,13 +36,14 @@ impl User {
     }
 }
 
-const USER_COLS: &str = "id, email, name, role, disabled, created_at, last_login_at";
+pub(crate) const USER_COLS: &str =
+    "id, email, name, role, disabled, must_change_password, created_at, last_login_at, placeholder, google_sub IS NOT NULL AS google_linked, avatar_url";
 
 pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn random_token(prefix: &str) -> String {
+pub(crate) fn random_token(prefix: &str) -> String {
     let mut b = [0u8; 32];
     rand::rngs::OsRng.fill_bytes(&mut b);
     format!("{prefix}{}", URL_SAFE_NO_PAD.encode(b))
@@ -126,30 +132,139 @@ pub async fn get_user(db: &PgPool, id: Uuid) -> sqlx::Result<User> {
     sqlx::query_as(&format!("SELECT {USER_COLS} FROM users WHERE id = $1")).bind(id).fetch_one(db).await
 }
 
-pub async fn list_users(db: &PgPool) -> sqlx::Result<Vec<User>> {
-    sqlx::query_as(&format!("SELECT {USER_COLS} FROM users ORDER BY created_at")).fetch_all(db).await
+#[derive(Debug, Serialize, FromRow)]
+pub struct AdminUserInfo {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub user: User,
+    pub messages_30d: i64,
+    pub tokens_30d: i64,
+    pub conversations: i64,
 }
 
-pub async fn update_user(db: &PgPool, id: Uuid, role: Option<&str>, disabled: Option<bool>, name: Option<&str>) -> sqlx::Result<User> {
+pub async fn list_users_admin(db: &PgPool, q: Option<&str>) -> sqlx::Result<Vec<AdminUserInfo>> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT set_config('harness.stats', 'on', true)").execute(&mut *tx).await?;
+    let users = sqlx::query_as(&format!(
+        "SELECT {USER_COLS},
+                (SELECT count(*) FROM messages m WHERE m.owner_id = users.id AND m.created_at > now() - interval '30 days') AS messages_30d,
+                (SELECT COALESCE(sum(COALESCE((m.usage->>'prompt_tokens')::bigint, 0) + COALESCE((m.usage->>'completion_tokens')::bigint, 0)), 0)::bigint
+                 FROM messages m WHERE m.owner_id = users.id AND m.created_at > now() - interval '30 days') AS tokens_30d,
+                (SELECT count(*) FROM conversations c WHERE c.owner_id = users.id AND c.deleted_at IS NULL) AS conversations
+         FROM users
+         WHERE $1::text IS NULL OR email ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%'
+         ORDER BY created_at"
+    ))
+    .bind(q)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(users)
+}
+
+#[derive(Debug)]
+pub enum UpdateUserError {
+    InvalidEmail(String),
+    EmailTaken,
+    Db(sqlx::Error),
+}
+
+pub async fn update_user(
+    tx: &mut crate::db::Tx,
+    id: Uuid,
+    role: Option<&str>,
+    disabled: Option<bool>,
+    name: Option<&str>,
+    email: Option<&str>,
+    must_change_password: Option<bool>,
+) -> Result<User, UpdateUserError> {
+    let email = email.map(normalize_email).transpose().map_err(UpdateUserError::InvalidEmail)?;
     let u: User = sqlx::query_as(&format!(
-        "UPDATE users SET role = COALESCE($2, role), disabled = COALESCE($3, disabled), name = COALESCE($4, name)
+        "UPDATE users SET role = COALESCE($2, role), disabled = COALESCE($3, disabled), name = COALESCE($4, name),
+                         email = COALESCE($5, email), must_change_password = COALESCE($6, must_change_password)
          WHERE id = $1 RETURNING {USER_COLS}"
     ))
     .bind(id)
     .bind(role)
     .bind(disabled)
     .bind(name)
-    .fetch_one(db)
-    .await?;
-    if u.disabled {
-        revoke_all_sessions(db, id).await?;
+    .bind(email)
+    .bind(must_change_password)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => UpdateUserError::EmailTaken,
+        _ => UpdateUserError::Db(e),
+    })?;
+    if u.disabled || u.role == "pending" {
+        sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(id).execute(&mut **tx).await.map_err(UpdateUserError::Db)?;
     }
     Ok(u)
 }
 
 pub async fn set_password(db: &PgPool, id: Uuid, hash: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1").bind(id).bind(hash).execute(db).await?;
+    sqlx::query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1").bind(id).bind(hash).execute(db).await?;
     Ok(())
+}
+
+pub async fn admin_set_password(db: &PgPool, id: Uuid, hash: &str, must_change: bool) -> sqlx::Result<()> {
+    sqlx::query("UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id = $1")
+        .bind(id)
+        .bind(hash)
+        .bind(must_change)
+        .execute(db)
+        .await?;
+    revoke_all_sessions(db, id).await
+}
+
+pub async fn active_admin_count(tx: &mut crate::db::Tx) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled").fetch_one(&mut **tx).await
+}
+
+pub async fn audit<'e, E>(
+    db: E,
+    actor: Uuid,
+    action: &str,
+    target_id: Option<Uuid>,
+    target_email: Option<&str>,
+    detail: serde_json::Value,
+) -> sqlx::Result<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query("INSERT INTO admin_audit (id, actor_id, action, target_user_id, target_email, detail) VALUES ($1, $2, $3, $4, $5, $6)")
+        .bind(new_id())
+        .bind(actor)
+        .bind(action)
+        .bind(target_id)
+        .bind(target_email)
+        .bind(detail)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub struct AuditEntry {
+    pub id: Uuid,
+    pub actor_id: Option<Uuid>,
+    pub actor_email: Option<String>,
+    pub action: String,
+    pub target_user_id: Option<Uuid>,
+    pub target_email: Option<String>,
+    pub detail: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
+pub async fn list_audit(db: &PgPool, limit: i64) -> sqlx::Result<Vec<AuditEntry>> {
+    sqlx::query_as(
+        "SELECT a.id, a.actor_id, u.email AS actor_email, a.action, a.target_user_id, a.target_email, a.detail, a.created_at
+         FROM admin_audit a LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.created_at DESC LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(db)
+    .await
 }
 
 // ---------- sessions ----------
@@ -281,20 +396,36 @@ pub async fn redeem_invite(db: &PgPool, code: &str, email: &str, name: &str, pas
     if inv_email.as_deref().is_some_and(|e| e != email) {
         return Err(RedeemError::EmailMismatch);
     }
-    let user: User = sqlx::query_as(&format!(
-        "INSERT INTO users (id, email, name, role, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING {USER_COLS}"
+    // An importer placeholder with this email is claimed (its chats are kept)
+    // instead of creating a second account.
+    let claimed: Option<User> = sqlx::query_as(&format!(
+        "UPDATE users SET placeholder = FALSE, password_hash = $2, name = $3, role = $4
+         WHERE email = $1 AND placeholder RETURNING {USER_COLS}"
     ))
-    .bind(new_id())
     .bind(email)
+    .bind(password_hash)
     .bind(name)
     .bind(&role)
-    .bind(password_hash)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(|e| match &e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => RedeemError::EmailTaken,
-        _ => RedeemError::Db(e),
-    })?;
+    .map_err(RedeemError::Db)?;
+    let user: User = match claimed {
+        Some(u) => u,
+        None => sqlx::query_as(&format!(
+            "INSERT INTO users (id, email, name, role, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING {USER_COLS}"
+        ))
+        .bind(new_id())
+        .bind(email)
+        .bind(name)
+        .bind(&role)
+        .bind(password_hash)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.is_unique_violation() => RedeemError::EmailTaken,
+            _ => RedeemError::Db(e),
+        })?,
+    };
     sqlx::query("UPDATE invites SET used_at = now(), used_by = $2 WHERE id = $1")
         .bind(inv_id)
         .bind(user.id)

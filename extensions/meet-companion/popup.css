@@ -1,0 +1,24 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 14px; }
+body { width: 390px; margin: 0; background: Canvas; color: CanvasText; }
+main { padding: 18px; }
+h1 { margin: 0 0 8px; font-size: 20px; }
+p { line-height: 1.45; }
+section { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+[hidden] { display: none !important; }
+label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; }
+input, textarea, button { font: inherit; }
+input, textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid GrayText; border-radius: 7px; background: Canvas; color: CanvasText; font-weight: 400; }
+textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; }
+button { padding: 9px 11px; border: 1px solid GrayText; border-radius: 8px; background: ButtonFace; color: ButtonText; cursor: pointer; }
+button.primary { background: #535be6; border-color: #535be6; color: white; }
+button.danger { color: #c0392b; }
+button:disabled { opacity: .55; cursor: default; }
+details { padding: 8px 0; }
+details summary { cursor: pointer; margin-bottom: 10px; }
+details label { margin-top: 9px; }
+.muted { color: GrayText; }
+.small { font-size: 12px; }
+.paired { overflow-wrap: anywhere; padding: 9px; border: 1px solid GrayText; border-radius: 8px; font-family: ui-monospace, monospace; font-size: 12px; }
+#status { min-height: 22px; white-space: pre-wrap; color: #c0392b; }
+#status.ok { color: #1f7a46; }
+:focus-visible { outline: 2px solid #636bfe; outline-offset: 2px; }

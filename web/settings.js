@@ -1,8 +1,11 @@
 import { request } from './api.js';
 import { h, toast, openModal, copyText, formatDate } from './ui.js';
+import { sandboxSections } from './sandbox-settings.js';
+import { openLearning } from './learning.js';
+import { advisorSection } from './advisor.js';
 
 export function openSettings(options = {}) {
-  const { user, onSignOut, onDeleted, onUserChanged } = options;
+  const { user, onSignOut, onDeleted, onUserChanged, onLibrary, onAdmin, onGoogle } = options;
   const body = h('div', { class: 'modal-body' });
   const modal = openModal({ title: 'Settings', content: body });
 
@@ -15,39 +18,95 @@ export function openSettings(options = {}) {
     ));
   }
 
+  body.append(h('section', { class: 'settings-section' },
+    h('h3', { text: 'Memory & skills' }),
+    h('div', { class: 'settings-row' },
+      h('span', { class: 'label', text: 'What Harness remembers and has learned' }),
+      h('button', { class: 'btn', type: 'button', text: 'Open', onclick: () => openLearning({ onChanged: options.onLearned }) }),
+    ),
+  ));
+  body.append(advisorSection());
+  const workspace = h('section', { class: 'settings-section' },
+    h('h3', { text: 'Workspace' }),
+    h('div', { class: 'settings-row' },
+      h('button', { class: 'btn', type: 'button', text: 'Prompt & preset library', onclick: () => { modal.close(); onLibrary?.(); } }),
+      user?.role === 'admin'
+        ? h('button', { class: 'btn', type: 'button', text: 'Admin panel', onclick: () => { modal.close(); onAdmin?.(); } })
+        : '',
+    ),
+  );
+  body.append(workspace);
+  workspace.append(h('button', { class: 'btn', type: 'button', text: 'Connectors · tasks, requests, skills & files', onclick: () => { modal.close(); options.onMcp?.(); } }));
+
+  if (user && onGoogle) {
+    const google = h('section', { class: 'settings-section' }, h('h3', { text: 'Google sign-in' }));
+    if (user.google_linked) {
+      google.append(
+        h('p', { class: 'muted small', text: 'Your Google account is linked. Set a password before unlinking, or you will not be able to sign in.' }),
+        h('button', { class: 'btn', type: 'button', text: 'Unlink Google', onclick: async () => {
+          try {
+            await request('/v1/me/google', { method: 'DELETE' });
+            user.google_linked = false;
+            onUserChanged?.(user);
+            toast('Google unlinked', 'info');
+            modal.close();
+          } catch (error) {
+            toast(error.message || "Can't reach the server");
+          }
+        } }),
+      );
+    } else {
+      google.append(h('p', { class: 'muted small', text: 'Sign in with Google using the same email as this account to link it.' }));
+    }
+    body.append(google);
+  }
+
   const devices = h('section', { class: 'settings-section' },
     h('h3', { text: 'Signed-in devices' }),
     h('p', { class: 'muted small', text: 'Loading…' }),
   );
   body.append(devices);
 
+  const passwordError = h('p', { class: 'form-error', role: 'alert', id: 'password-error' });
+  const currentInput = h('input', { type: 'password', autocomplete: 'current-password', placeholder: user?.google_linked ? 'Leave empty if you only use Google' : '', 'aria-describedby': 'password-error' });
+  const nextInput = h('input', { type: 'password', autocomplete: 'new-password', minlength: '10', required: true, 'aria-describedby': 'password-error' });
+  const passwordButton = h('button', { class: 'btn', type: 'submit', text: 'Change password' });
   const password = h('section', { class: 'settings-section' },
     h('h3', { text: 'Change password' }),
     h('form', { class: 'settings-form' },
-      h('label', { class: 'field' }, h('span', { text: 'Current password' }), h('input', { type: 'password', autocomplete: 'current-password', required: true })),
-      h('label', { class: 'field' }, h('span', { text: 'New password' }), h('input', { type: 'password', autocomplete: 'new-password', minlength: '10', required: true })),
-      h('button', { class: 'btn', type: 'submit', text: 'Change password' }),
+      h('label', { class: 'field' }, h('span', { text: 'Current password' }), currentInput),
+      h('label', { class: 'field' }, h('span', { text: 'New password' }), nextInput),
+      passwordButton,
+      passwordError,
     ),
   );
   body.append(password);
   const passwordForm = password.querySelector('form');
   passwordForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const inputs = passwordForm.querySelectorAll('input');
-    const current = inputs[0].value;
-    const next = inputs[1].value;
+    const current = currentInput.value;
+    const next = nextInput.value;
+    passwordError.textContent = '';
     if (next.length < 10) {
-      toast('The new password needs at least 10 characters.');
+      passwordError.textContent = 'The new password needs at least 10 characters.';
+      nextInput.focus();
       return;
     }
+    passwordButton.disabled = true;
+    passwordButton.textContent = 'Changing…';
+    passwordForm.setAttribute('aria-busy', 'true');
     try {
       await request('/v1/me/password', { method: 'POST', body: { current, new: next } });
-      inputs[0].value = '';
-      inputs[1].value = '';
+      currentInput.value = '';
+      nextInput.value = '';
       toast('Password changed. Other devices were signed out.', 'info');
       loadDevices();
     } catch (error) {
-      toast(error.message || "Can't reach Harness");
+      passwordError.textContent = error.message || "Can't reach the server. Your entries are unchanged; try again.";
+    } finally {
+      passwordButton.disabled = false;
+      passwordButton.textContent = 'Change password';
+      passwordForm.removeAttribute('aria-busy');
     }
   });
 
@@ -74,11 +133,16 @@ export function openSettings(options = {}) {
           copyText(code).then(() => toast('Invite code copied', 'info')).catch(() => toast('Copy failed'));
         });
       } catch (error) {
-        toast(error.message || "Can't reach Harness");
+        toast(error.message || "Can't reach the server");
       }
     });
     loadUsers(users);
   }
+
+  // Sandbox internet access, secrets and MCP servers (filled in once loaded).
+  const sandboxWrap = h('div', {});
+  body.append(sandboxWrap);
+  sandboxSections(user || {}).then((sections) => sandboxWrap.replaceChildren(...sections)).catch(() => {});
 
   body.append(h('section', { class: 'settings-section' },
     h('h3', { text: 'Session' }),
@@ -99,9 +163,13 @@ export function openSettings(options = {}) {
 
   function askDelete() {
     const input = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', 'aria-label': 'Password' });
+    const emailInput = h('input', { class: 'input', type: 'email', autocomplete: 'off', 'aria-label': 'Email' });
     const content = h('div', {},
       h('p', { class: 'muted', text: 'This permanently deletes your account, chats, devices and sandbox.' }),
       h('label', { class: 'field' }, h('span', { text: 'Password' }), input),
+      user?.google_linked
+        ? h('label', { class: 'field' }, h('span', { text: 'Or, without a password, type your email' }), emailInput)
+        : '',
       h('div', { class: 'modal-actions' },
         h('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: () => confirm.close() }),
         h('button', { class: 'btn primary danger', type: 'button', text: 'Delete account', onclick: () => remove() }),
@@ -110,14 +178,15 @@ export function openSettings(options = {}) {
     const confirm = openModal({ title: 'Delete account?', content });
     const remove = async () => {
       const password = input.value;
-      if (!password) return;
+      const confirmEmail = emailInput.value.trim();
+      if (!password && !confirmEmail) return;
       try {
-        await request('/v1/me', { method: 'DELETE', body: { password } });
+        await request('/v1/me', { method: 'DELETE', body: { password, confirm_email: confirmEmail } });
         confirm.close();
         modal.close();
         onDeleted?.();
       } catch (error) {
-        toast(error.message || "Can't reach Harness");
+        toast(error.message || "Can't reach the server");
       }
     };
     input.addEventListener('keydown', (event) => {
@@ -148,7 +217,7 @@ export function openSettings(options = {}) {
               loadDevices();
             }
           } catch (error) {
-            toast(error.message || "Can't reach Harness");
+            toast(error.message || "Can't reach the server");
           }
         });
         devices.append(h('div', { class: 'device' },
@@ -160,7 +229,7 @@ export function openSettings(options = {}) {
         ));
       }
     } catch (error) {
-      devices.replaceChildren(h('h3', { text: 'Signed-in devices' }), h('p', { class: 'muted small', text: error.message || "Can't reach Harness" }));
+      devices.replaceChildren(h('h3', { text: 'Signed-in devices' }), h('p', { class: 'muted small', text: error.message || "Can't reach the server" }));
     }
   }
 
@@ -194,7 +263,7 @@ export function openSettings(options = {}) {
             if (self && updated) onUserChanged?.(updated);
             loadUsers(container);
           } catch (error) {
-            toast(error.message || "Can't reach Harness");
+            toast(error.message || "Can't reach the server");
             role.value = item.role;
             disabled.checked = !!item.disabled;
           }
@@ -204,7 +273,7 @@ export function openSettings(options = {}) {
         container.append(row);
       }
     } catch (error) {
-      container.replaceChildren(h('p', { class: 'muted small', text: error.message || "Can't reach Harness" }));
+      container.replaceChildren(h('p', { class: 'muted small', text: error.message || "Can't reach the server" }));
     }
   }
 

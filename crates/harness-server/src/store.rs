@@ -22,6 +22,10 @@ pub struct Conversation {
     pub active_leaf: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub folder_id: Option<Uuid>,
+    pub preset_id: Option<Uuid>,
+    pub params: Option<Value>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -38,14 +42,17 @@ pub struct Message {
     pub usage: Option<Value>,
     pub status: String,
     pub created_at: DateTime<Utc>,
+    /// Files and knowledge bases sent with a user message (RAG).
+    pub attachments: Option<Value>,
     /// Ids of all messages sharing this one's parent (including itself), oldest first.
     #[sqlx(skip)]
     pub sibling_ids: Vec<Uuid>,
 }
 
-const CONV_COLS: &str = "id, title, model, system_prompt, pinned, archived, active_leaf, created_at, updated_at";
+// `tags` is a subquery: conversation_tags has no `id`, so `id` is the outer row.
+pub(crate) const CONV_COLS: &str = "id, title, model, system_prompt, pinned, archived, active_leaf, created_at, updated_at,      folder_id, preset_id, params, ARRAY(SELECT t.tag FROM conversation_tags t WHERE t.conversation_id = id ORDER BY t.tag) AS tags";
 const MSG_COLS: &str =
-    "id, conversation_id, parent_id, role, content, thinking, model, tool_calls, sources, usage, status, created_at";
+    "id, conversation_id, parent_id, role, content, thinking, model, tool_calls, sources, usage, status, created_at, attachments";
 
 pub async fn create_conversation(
     tx: &mut Tx,
@@ -80,25 +87,38 @@ pub async fn list_conversations(
     limit: i64,
     q: Option<&str>,
     archived: bool,
+    filter: &ListFilter,
 ) -> sqlx::Result<Vec<Conversation>> {
     // Search matches titles or any message content.
     sqlx::query_as(&format!(
         "SELECT {CONV_COLS} FROM conversations c
-         WHERE deleted_at IS NULL AND archived = $4
+         WHERE deleted_at IS NULL AND archived = $4 AND c.origin = 'chat'
            AND ($1::timestamptz IS NULL OR updated_at < $1)
            AND ($2::text IS NULL
                 OR c.search @@ plainto_tsquery('simple', $2)
                 OR c.title ILIKE '%' || $2 || '%'
                 OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
                            AND m.search @@ plainto_tsquery('simple', $2)))
+           AND (NOT $5 OR folder_id IS NOT DISTINCT FROM $6)
+           AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM conversation_tags t WHERE t.conversation_id = c.id AND t.tag = $7))
          ORDER BY pinned DESC, updated_at DESC LIMIT $3"
     ))
     .bind(before)
     .bind(q)
     .bind(limit)
     .bind(archived)
+    .bind(filter.folder.is_some())
+    .bind(filter.folder.flatten())
+    .bind(filter.tag.as_deref())
     .fetch_all(&mut **tx)
     .await
+}
+
+/// Extra list filters. `folder`: None = any, Some(None) = no folder, Some(Some(id)) = that folder.
+#[derive(Default)]
+pub struct ListFilter {
+    pub folder: Option<Option<Uuid>>,
+    pub tag: Option<String>,
 }
 
 #[derive(Default)]
@@ -109,6 +129,9 @@ pub struct ConversationPatch<'a> {
     pub model: Option<&'a str>,
     pub system_prompt: Option<&'a str>,
     pub active_leaf: Option<Uuid>,
+    /// Some(None) clears the folder / preset.
+    pub folder_id: Option<Option<Uuid>>,
+    pub preset_id: Option<Option<Uuid>>,
 }
 
 pub async fn update_conversation(tx: &mut Tx, id: Uuid, p: ConversationPatch<'_>) -> sqlx::Result<Conversation> {
@@ -116,7 +139,10 @@ pub async fn update_conversation(tx: &mut Tx, id: Uuid, p: ConversationPatch<'_>
         "UPDATE conversations SET
            title = COALESCE($2, title), pinned = COALESCE($3, pinned), archived = COALESCE($4, archived),
            model = COALESCE($5, model), system_prompt = COALESCE($6, system_prompt),
-           active_leaf = COALESCE($7, active_leaf), updated_at = now()
+           active_leaf = COALESCE($7, active_leaf),
+           folder_id = CASE WHEN $8 THEN $9 ELSE folder_id END,
+           preset_id = CASE WHEN $10 THEN $11 ELSE preset_id END,
+           updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL RETURNING {CONV_COLS}"
     ))
     .bind(id)
@@ -126,6 +152,10 @@ pub async fn update_conversation(tx: &mut Tx, id: Uuid, p: ConversationPatch<'_>
     .bind(p.model)
     .bind(p.system_prompt)
     .bind(p.active_leaf)
+    .bind(p.folder_id.is_some())
+    .bind(p.folder_id.flatten())
+    .bind(p.preset_id.is_some())
+    .bind(p.preset_id.flatten())
     .fetch_one(&mut **tx)
     .await
 }
@@ -313,7 +343,7 @@ pub async fn finish_run(
 }
 
 pub async fn save_tool_use(tx: &mut Tx, message_id: Uuid, calls: &Value, sources: &Value) -> sqlx::Result<()> {
-    sqlx::query("UPDATE messages SET tool_calls = $2, sources = $3 WHERE id = $1")
+    sqlx::query("UPDATE messages SET tool_calls = NULLIF($2, 'null'::jsonb), sources = $3 WHERE id = $1")
         .bind(message_id)
         .bind(calls)
         .bind(sources)

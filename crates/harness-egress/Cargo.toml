@@ -1,0 +1,26 @@
+[package]
+name = "harness-egress"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Filtering forward proxy for Harness sandboxes: allow/deny lists, no private addresses, secret injection, audit log"
+
+[[bin]]
+name = "harness-egress"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+httparse = "1"
+ipnet = { version = "2", features = ["serde"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+webpki-roots = "1"

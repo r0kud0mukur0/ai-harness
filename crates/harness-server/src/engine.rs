@@ -117,6 +117,18 @@ impl Engine {
         messages: &[ChatMessage],
         tools: Option<&Value>,
     ) -> anyhow::Result<impl Stream<Item = anyhow::Result<Chunk>> + Send + Unpin + use<>> {
+        self.stream_chat_with(model, messages, tools, None).await
+    }
+
+    /// [`Self::stream_chat`] with sampling parameters from a model preset
+    /// (validated keys only, see `workspace::clean_params`).
+    pub async fn stream_chat_with(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        tools: Option<&Value>,
+        params: Option<&Value>,
+    ) -> anyhow::Result<impl Stream<Item = anyhow::Result<Chunk>> + Send + Unpin + use<>> {
         let mut body = json!({
             "model": model,
             "messages": messages,
@@ -125,6 +137,13 @@ impl Engine {
         });
         if let Some(t) = tools.filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
             body["tools"] = t.clone();
+        }
+        if let Some(Value::Object(p)) = params {
+            for (k, v) in p {
+                if !body.as_object().is_some_and(|b| b.contains_key(k)) {
+                    body[k.as_str()] = v.clone();
+                }
+            }
         }
         let resp = self.auth(self.http
             .post(format!("{}/chat/completions", self.base)))
@@ -142,6 +161,24 @@ impl Engine {
             })
             .flat_map(stream::iter);
         Ok(Box::pin(s))
+    }
+
+    /// Small non-streaming completion (titles and other housekeeping).
+    /// Bounded response for structured proposals, including error bodies.
+    pub async fn complete_limited(&self, model: &str, messages: &[ChatMessage], max_tokens: u32, max_bytes: usize) -> anyhow::Result<String> {
+        let mut resp = self.auth(self.http.post(format!("{}/chat/completions", self.base)))
+            .timeout(Duration::from_secs(60))
+            .json(&json!({"model":model,"messages":messages,"max_tokens":max_tokens}))
+            .send().await?;
+        let status = resp.status();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if chunk.len() > max_bytes.saturating_sub(bytes.len()) { return Err(anyhow!("model response exceeds the proposal limit")); }
+            bytes.extend_from_slice(&chunk);
+        }
+        if !status.is_success() { return Err(anyhow!("model returned HTTP {status}")); }
+        let v: Value = serde_json::from_slice(&bytes)?;
+        Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string())
     }
 
     /// Small non-streaming completion (titles and other housekeeping).

@@ -113,6 +113,36 @@ async fn enroll_connect_exec_files_pty() {
     }
     assert!(String::from_utf8_lossy(&seen).contains("pty-42"));
 
+    // Raw-mode PTY as a byte pipe (how MCP stdio servers are carried): after
+    // the marker, bytes go through unchanged, without echo or CR insertion.
+    let mut raw = h
+        .pty(PtyOpenRequest { argv: Some(control::raw_pty_argv("cat", "/dev/null")), ..Default::default() })
+        .await
+        .unwrap();
+    let mut pre = Vec::new();
+    let after = loop {
+        match tokio::time::timeout(Duration::from_secs(10), raw.next()).await.unwrap() {
+            Some(Ok(PtyEvent::Output(d))) => {
+                pre.extend(d);
+                if let Some(p) = pre.windows(control::RAW_PTY_READY.len()).position(|w| w == control::RAW_PTY_READY) {
+                    break pre[p + control::RAW_PTY_READY.len()..].to_vec();
+                }
+            }
+            other => panic!("no ready marker: {other:?}"),
+        }
+    };
+    let payload: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1}\n{\"x\":\"\\u00e9 tab\there\"}\n";
+    raw.writer().write(payload).await.unwrap();
+    let mut got: Vec<u8> = after.into_iter().skip_while(|b| *b == b'\n' || *b == b'\r').collect();
+    while got.len() < payload.len() {
+        match tokio::time::timeout(Duration::from_secs(10), raw.next()).await.unwrap() {
+            Some(Ok(PtyEvent::Output(d))) => got.extend(d),
+            other => panic!("pty ended early: {other:?}"),
+        }
+    }
+    assert_eq!(String::from_utf8_lossy(&got), String::from_utf8_lossy(payload), "raw PTY must not echo or rewrite bytes");
+    raw.writer().close().await.unwrap();
+
     let health = h.health().await.unwrap();
     assert_eq!(health.protocol, harness_provisioner::proto::PROTOCOL_VERSION);
 

@@ -4,8 +4,23 @@
 //! Access, the CLI sends a service token with every request; a server reached
 //! directly (e.g. on the local network) ignores it. See `harness-cli help`.
 
+mod agent;
+mod activity;
+mod advisor;
+mod artifacts;
 mod client;
+mod files;
+mod local_tools;
 mod store;
+mod users;
+mod terminal;
+mod lifeos;
+mod autonomy;
+mod mcp;
+mod library;
+mod access;
+mod meetings;
+mod ship;
 
 use std::io::{IsTerminal, Read, Write};
 
@@ -16,10 +31,12 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use client::{Client, Event};
-use store::Config;
+use store::{Config, Connection};
+use terminal::{BOLD, DIM, RESET};
 
 #[derive(Parser)]
-#[command(name = "harness-cli", version, about = "Chat with your AI Harness server from the terminal")]
+#[command(name = "harness-cli", version, about = "Chat with your AI Harness server from the terminal", color = clap::ColorChoice::Never,
+    after_help = "Start: harness-cli login, then harness-cli chat\nSend once: harness-cli chat Explain this change\nPipe input: git diff | harness-cli chat Review this diff\n\nChat and agent replies go to stdout. Prompts, thinking, tools and approvals go to stderr.\nRedirect either output stream or set NO_COLOR to disable terminal styling.")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -27,6 +44,64 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Scheduled jobs: create, update, preview, run, pause and history.
+    Job { #[command(subcommand)] command: autonomy::Job, #[arg(long, global=true)] json: bool },
+    /// Inbox notifications and read state.
+    Inbox { #[command(subcommand)] command: autonomy::Inbox, #[arg(long, global=true)] json: bool },
+    /// Autonomy status, account/global emergency stop and admin budgets.
+    Autonomy { #[command(subcommand)] command: autonomy::Autonomy, #[arg(long, global=true)] json: bool },
+    /// List delegated runs and cancel an existing run.
+    Subagent { #[command(subcommand)] command: autonomy::Subagent, #[arg(long, global=true)] json: bool },
+    /// Connector tasks, input requests, remote skills, private files and approvals.
+    Mcp { #[command(subcommand)] command: mcp::Command, #[arg(long, global=true)] json: bool },
+    /// Meetings, companion capture grants, notes, exports and reviewed artifact proposals.
+    Meeting { #[command(subcommand)] command: meetings::MeetingCommand, #[arg(long, global=true)] json: bool },
+    /// Ship a workspace change as a pull request: prepare, review, publish, monitor.
+    Ship { #[command(subcommand)] command: ship::Ship, #[arg(long, global=true)] json: bool },
+    /// Personal plan. Example: plan create --title "Ship" --actual-value 0 --json
+    Plan { #[command(subcommand)] command: lifeos::Plan, #[arg(long, global=true)] json: bool },
+    /// Acceptance criteria with explicit, timestamped evidence.
+    Criteria { #[command(subcommand)] command: lifeos::Criteria, #[arg(long, global=true)] json: bool },
+    /// Private-span-stripped capture inbox and explicit routing.
+    Capture { #[command(subcommand)] command: lifeos::Capture, #[arg(long, global=true)] json: bool },
+    /// Response feedback and explicitly requested memory proposals.
+    Feedback { #[command(subcommand)] command: lifeos::Feedback, #[arg(long, global=true)] json: bool },
+    /// Memory details, validity, archive, removal and permanent forget.
+    Memory { #[command(subcommand)] command: lifeos::Memory, #[arg(long, global=true)] json: bool },
+    /// Learning settings and pending card approval/rejection/undo.
+    Learning { #[command(subcommand)] command: lifeos::Learning, #[arg(long, global=true)] json: bool },
+    /// Advisor: opt-in second-opinion model, settings and bounded reviews.
+    Advisor { #[command(subcommand)] command: advisor::Advisor, #[arg(long, global=true)] json: bool },
+    /// Skills, files, history and rollback.
+    Skill { #[command(subcommand)] command: lifeos::Skill, #[arg(long, global=true)] json: bool },
+    /// Groups: list, create, update, delete and replace membership.
+    Group { #[command(subcommand)] command: access::GroupCmd, #[arg(long, global=true)] json: bool },
+    /// Resource grants: list, create and delete.
+    Grant { #[command(subcommand)] command: access::GrantCmd, #[arg(long, global=true)] json: bool },
+    /// Conversation share links: list, get, create/refresh and revoke.
+    Share { #[command(subcommand)] command: access::ShareCmd, #[arg(long, global=true)] json: bool },
+    /// Admin audit log.
+    Audit { #[command(subcommand)] command: access::AuditCmd, #[arg(long, global=true)] json: bool },
+    /// Native artifact commands: documents, boards, sheets, charts, sharing and history
+    Artifact {
+        #[command(subcommand)] command: artifacts::Command,
+        /// Emit compact JSON; exports wrap their content in a JSON object
+        #[arg(long, global = true)] json: bool,
+    },
+    /// Unified activity view and monthly recap (read-only).
+    Activity { #[command(subcommand)] command: activity::Activity, #[arg(long, global=true)] json: bool },
+    /// Folders: list, create, update, delete and move a conversation.
+    Folder { #[command(subcommand)] command: library::Folder, #[arg(long, global=true)] json: bool },
+    /// Tags: list and replace a conversation's tag set.
+    Tag { #[command(subcommand)] command: library::Tag, #[arg(long, global=true)] json: bool },
+    /// Prompt library: list, get, create, update, delete and versions.
+    Prompt { #[command(subcommand)] command: library::Prompt, #[arg(long, global=true)] json: bool },
+    /// Model presets: list, get, create, update and delete.
+    Preset { #[command(subcommand)] command: library::Preset, #[arg(long, global=true)] json: bool },
+    /// Your files: list, get, upload, download, extracted text and delete
+    File { #[command(subcommand)] command: files::File, #[arg(long, global=true)] json: bool },
+    /// Knowledge bases: list, get, create, rename, files, sharing and search
+    Knowledge { #[command(subcommand)] command: files::Knowledge, #[arg(long, global=true)] json: bool },
     /// Sign in (asks for the server and, if needed, a Cloudflare Access service token)
     Login {
         /// Server URL, e.g. https://ai.example.com (asked the first time)
@@ -52,6 +127,8 @@ enum Cmd {
     Logout,
     /// Show the signed-in account and server
     Whoami,
+    /// Test the connection to the server and the Cloudflare Access token
+    Check,
     /// Send a message and stream the reply (no message: interactive chat)
     Chat {
         /// The message; stdin is appended when piped (`git diff | harness-cli chat review this`)
@@ -69,6 +146,29 @@ enum Cmd {
         #[arg(short = 't', long)]
         thinking: bool,
     },
+    /// Remote-controllable coding agent: the model's tools run here, in DIR;
+    /// watch, steer and approve from the Harness app
+    Agent {
+        /// Folder the agent works in (default: the current folder)
+        dir: Option<std::path::PathBuf>,
+        /// First message to send
+        #[arg(short = 'p', long = "prompt", num_args = 1..)]
+        message: Vec<String>,
+        /// Continue the last agent session in this folder
+        #[arg(short = 'c', long = "continue")]
+        cont: bool,
+        /// Run everything without asking (no approvals)
+        #[arg(long, conflicts_with = "mode")]
+        yolo: bool,
+        /// Approval policy: ask (default: edits and commands ask), edits (edits run), yolo
+        #[arg(long)]
+        mode: Option<String>,
+        #[arg(short, long)]
+        model: Option<String>,
+        /// Shell for commands: powershell, cmd, bash, sh, or a path (default: PowerShell on Windows, $SHELL elsewhere)
+        #[arg(long)]
+        shell: Option<String>,
+    },
     /// List conversations
     Ls {
         /// Search titles and messages
@@ -85,6 +185,13 @@ enum Cmd {
     Models,
     /// Set the default model
     UseModel { model: String },
+    /// Change your password (also replaces a temporary one from an admin)
+    Passwd,
+    /// Admin: manage users (list, add, set-role, reset-password, disable, enable, rm)
+    User {
+        #[command(subcommand)]
+        cmd: users::UserCmd,
+    },
     /// Admin: create an invite code
     Invite {
         #[arg(long, default_value = "user")]
@@ -107,6 +214,33 @@ async fn main() {
 async fn run(cli: Cli) -> anyhow::Result<()> {
     let mut cfg = Config::load()?;
     match cli.cmd {
+        Cmd::Job { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Job { command }, json).await,
+        Cmd::Inbox { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Inbox { command }, json).await,
+        Cmd::Autonomy { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Autonomy { command }, json).await,
+        Cmd::Subagent { command, json } => autonomy::run(&signed_in(&cfg)?, autonomy::Command::Subagent { command }, json).await,
+        Cmd::Mcp { command, json } => mcp::run(&signed_in(&cfg)?, command, json).await.map_err(|e| anyhow::anyhow!("{}", mcp::terminal_safe(&format!("{e:#}")))),
+        Cmd::Meeting { command, json } => meetings::run(&signed_in(&cfg)?, command, json).await,
+        Cmd::Ship { command, json } => ship::run(&signed_in(&cfg)?, command, json).await,
+        Cmd::Plan { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Plan(command), json).await,
+        Cmd::Criteria { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Criteria(command), json).await,
+        Cmd::Capture { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Capture(command), json).await,
+        Cmd::Feedback { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Feedback(command), json).await,
+        Cmd::Memory { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Memory(command), json).await,
+        Cmd::Learning { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Learning(command), json).await,
+        Cmd::Advisor { command, json } => advisor::run(&signed_in(&cfg)?, command, json).await,
+        Cmd::Skill { command, json } => lifeos::run(&signed_in(&cfg)?, lifeos::Command::Skill(command), json).await,
+        Cmd::Group { command, json } => access::run_group(&signed_in(&cfg)?, access::GroupArgs { command }, json).await,
+        Cmd::Grant { command, json } => access::run_grant(&signed_in(&cfg)?, access::GrantArgs { command }, json).await,
+        Cmd::Share { command, json } => access::run_share(&signed_in(&cfg)?, access::ShareArgs { command }, json).await,
+        Cmd::Audit { command, json } => access::run_audit(&signed_in(&cfg)?, access::AuditArgs { command }, json).await,
+        Cmd::Artifact { command, json } => artifacts::run(&signed_in(&cfg)?, command, json).await,
+        Cmd::Activity { command, json } => activity::run(&signed_in(&cfg)?, command, json).await,
+        Cmd::Folder { command, json } => library::run(&signed_in(&cfg)?, library::Command::Folder(command), json).await,
+        Cmd::Tag { command, json } => library::run(&signed_in(&cfg)?, library::Command::Tag(command), json).await,
+        Cmd::Prompt { command, json } => library::run(&signed_in(&cfg)?, library::Command::Prompt(command), json).await,
+        Cmd::Preset { command, json } => library::run(&signed_in(&cfg)?, library::Command::Preset(command), json).await,
+        Cmd::File { command, json } => files::run_file(&signed_in(&cfg)?, command, json).await,
+        Cmd::Knowledge { command, json } => files::run_knowledge(&signed_in(&cfg)?, command, json).await,
         Cmd::Login { server, email, service_token, no_service_token } => login(&mut cfg, server, email, service_token, no_service_token).await,
         Cmd::Register { invite, server } => register(&mut cfg, invite, server).await,
         Cmd::Logout => {
@@ -125,7 +259,12 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             println!("{} <{}> ({}) on {}", s(&u["name"]), s(&u["email"]), s(&u["role"]), c.base);
             Ok(())
         }
+        Cmd::Check => check(&cfg).await,
         Cmd::Chat { message, cont, conv, model, thinking } => chat(&mut cfg, message, cont, conv, model, thinking).await,
+        Cmd::Agent { dir, message, cont, yolo, mode, model, shell } => {
+            let mode = if yolo { Some("yolo".to_string()) } else { mode };
+            agent::run(&mut cfg, agent::AgentArgs { dir, mode, cont, model, shell, message }).await
+        }
         Cmd::Ls { query, limit } => {
             let c = signed_in(&cfg)?;
             let mut path = format!("/v1/conversations?limit={limit}");
@@ -181,6 +320,8 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             println!("default model: {model}");
             Ok(())
         }
+        Cmd::Passwd => users::passwd(&signed_in(&cfg)?).await,
+        Cmd::User { cmd } => users::run(&signed_in(&cfg)?, cmd).await,
         Cmd::Invite { role, email, days } => {
             let c = signed_in(&cfg)?;
             let r = c.post("/v1/admin/invites", &json!({ "role": role, "email": email, "days": days })).await?;
@@ -189,6 +330,40 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+async fn check(cfg: &Config) -> anyhow::Result<()> {
+    let c = Client::with_token(cfg, None)?;
+    if c.base.is_empty() {
+        bail!("no server yet: run `harness-cli login`");
+    }
+    if !reqwest::Url::parse(&c.base).is_ok_and(|u| u.has_host() && matches!(u.scheme(), "http" | "https")) {
+        bail!("enter a valid server address");
+    }
+    let info = match c.get("/v1/info").await {
+        Ok(info) => info,
+        Err(e) => {
+            let msg = format!("{e:#}");
+            if msg.contains("(404 Not Found)") || msg.contains("not JSON") {
+                bail!("that address answered, but it isn't an AI Harness server (or it's an older version)");
+            }
+            if cfg.connection == Some(Connection::Tailscale) && msg.contains("can't reach") {
+                bail!("{msg}\nis Tailscale up? (`tailscale status`)");
+            }
+            return Err(e);
+        }
+    };
+    if info["name"].as_str() != Some("AI Harness") || info["version"].as_str().is_none() {
+        bail!("that address answered, but it isn't an AI Harness server (or it's an older version)");
+    }
+    println!("ok: {} — AI Harness {}", c.base, s(&info["version"]));
+
+    let c = Client::new(cfg)?;
+    if c.signed_in() {
+        let me = c.get("/v1/me").await?;
+        println!("signed in as {} ({})", s(&me["user"]["name"]), s(&me["user"]["email"]));
+    }
+    Ok(())
 }
 
 fn s(v: &Value) -> String {
@@ -247,6 +422,80 @@ fn choose_server(cfg: &mut Config, flag: Option<String>) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn default_connection(cfg: &Config) -> Connection {
+    let host = reqwest::Url::parse(&cfg.server()).ok().and_then(|u| u.host_str().map(str::to_string));
+    if host.as_deref().is_some_and(|h| h.ends_with(".ts.net")) {
+        return Connection::Tailscale;
+    }
+    cfg.connection.unwrap_or_else(|| {
+        if cfg.service_token_id.as_deref().is_some_and(|id| !id.is_empty()) { Connection::Cloudflare } else { Connection::Direct }
+    })
+}
+
+fn parse_connection(input: &str, default: Connection) -> anyhow::Result<(Connection, bool)> {
+    let choice = match input.trim().to_ascii_lowercase().as_str() {
+        "" => return Ok((default, false)),
+        "d" | "direct" => Connection::Direct,
+        "c" | "cloudflare" | "cloudflare access" | "access" => Connection::Cloudflare,
+        "t" | "tailscale" => Connection::Tailscale,
+        other => bail!("connection must be d, c, or t (got {other:?})"),
+    };
+    Ok((choice, true))
+}
+
+fn prompt_connection(default: Connection) -> anyhow::Result<(Connection, bool)> {
+    let letter = match default {
+        Connection::Direct => "d",
+        Connection::Cloudflare => "c",
+        Connection::Tailscale => "t",
+    };
+    eprintln!("Connection: [d]irect, [c]loudflare Access, [t]ailscale");
+    let input = prompt(&format!("  Choice [{letter}]"), None)?;
+    parse_connection(&input, default)
+}
+
+/// Pick the connection type and set up (or clear) the service token to match.
+fn choose_connection(cfg: &mut Config, forced: Option<Connection>, force_token: bool) -> anyhow::Result<Connection> {
+    let (choice, explicit) = match forced {
+        Some(c) => (c, true),
+        None => prompt_connection(default_connection(cfg))?,
+    };
+    cfg.connection = Some(choice);
+    match choice {
+        Connection::Cloudflare => setup_service_token(cfg, force_token, false)?,
+        Connection::Direct | Connection::Tailscale => {
+            if explicit && (cfg.service_token_id.is_some() || store::get_secret(store::SERVICE_SECRET_KEY).is_some()) {
+                setup_service_token(cfg, false, true)?;
+            }
+        }
+    }
+    Ok(choice)
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_access_and_tailnet_defaults() {
+        let mut cfg = Config { server: Some("https://ai.example.com".into()), service_token_id: Some("example-id".into()), ..Default::default() };
+        assert_eq!(default_connection(&cfg), Connection::Cloudflare);
+        cfg.server = Some("https://ai.example.ts.net".into());
+        assert_eq!(default_connection(&cfg), Connection::Tailscale);
+        cfg.server = Some("https://example.ts.net.evil.test".into());
+        assert_eq!(default_connection(&cfg), Connection::Cloudflare);
+    }
+
+    #[test]
+    fn accepting_default_is_not_an_explicit_token_clear() {
+        assert_eq!(parse_connection("", Connection::Tailscale).unwrap(), (Connection::Tailscale, false));
+        assert_eq!(parse_connection("  ", Connection::Cloudflare).unwrap(), (Connection::Cloudflare, false));
+        assert_eq!(parse_connection("d", Connection::Cloudflare).unwrap(), (Connection::Direct, true));
+        assert_eq!(parse_connection(" TAILSCALE ", Connection::Direct).unwrap(), (Connection::Tailscale, true));
+        assert!(parse_connection("wrong", Connection::Direct).is_err());
+    }
+}
+
 /// Ask for the service token when there is none (or when asked to).
 fn setup_service_token(cfg: &mut Config, force: bool, clear: bool) -> anyhow::Result<()> {
     if clear {
@@ -275,7 +524,8 @@ fn setup_service_token(cfg: &mut Config, force: bool, clear: bool) -> anyhow::Re
 
 async fn login(cfg: &mut Config, server: Option<String>, email: Option<String>, force: bool, clear: bool) -> anyhow::Result<()> {
     choose_server(cfg, server)?;
-    setup_service_token(cfg, force, clear)?;
+    let forced = if clear { Some(Connection::Direct) } else if force { Some(Connection::Cloudflare) } else { None };
+    choose_connection(cfg, forced, force)?;
     cfg.save()?;
     let email = match email {
         Some(e) => e,
@@ -293,7 +543,7 @@ async fn login(cfg: &mut Config, server: Option<String>, email: Option<String>, 
 
 async fn register(cfg: &mut Config, invite: String, server: Option<String>) -> anyhow::Result<()> {
     choose_server(cfg, server)?;
-    setup_service_token(cfg, false, false)?;
+    choose_connection(cfg, None, false)?;
     cfg.save()?;
     let name = prompt("Your name", None)?;
     let email = prompt("Email", None)?;
@@ -363,13 +613,13 @@ async fn chat(cfg: &mut Config, words: Vec<String>, cont: bool, conv: Option<Str
         return Ok(());
     }
     if !std::io::stdin().is_terminal() {
-        bail!("nothing to send");
+        bail!("nothing to send: pass a message or pipe text to `harness-cli chat`");
     }
 
     eprintln!("chatting on {} ({}). /new starts over, /model NAME switches, /exit or Ctrl-D quits.", c.base, model.as_deref().unwrap_or("default model"));
     let mut model = model;
     loop {
-        eprint!("\n\x1b[1myou>\x1b[0m ");
+        eprint!("\n{BOLD}you>{RESET} ");
         std::io::stderr().flush()?;
         let mut line = String::new();
         if std::io::stdin().read_line(&mut line)? == 0 {
@@ -416,9 +666,6 @@ struct Render {
     failed: Option<String>,
 }
 
-const DIM: &str = "\x1b[2m";
-const RESET: &str = "\x1b[0m";
-
 impl Render {
     fn handle(&mut self, ev: Event, show_thinking: bool) {
         if let Some(id) = ev.id {
@@ -461,13 +708,19 @@ impl Render {
                     "list_files" => format!("listing {}", s(&a["path"])),
                     other => format!("using {other}"),
                 };
-                eprintln!("{DIM}· {what}{RESET}");
+                let nested = if d["parent_call_id"].is_string() { "CodeMode · " } else { "" };
+                eprintln!("{DIM}· {nested}{}{RESET}", terminal::visible(&what));
             }
-            "tool.completed" => {
+            "tool.completed" | "tool.failed" | "tool.cancelled" => {
                 if d["ok"] == json!(false) {
-                    eprintln!("{DIM}  ✗ {} failed{RESET}", s(&d["name"]));
+                    eprintln!("{DIM}  ✗ {} {}{RESET}", terminal::visible(&s(&d["name"])), terminal::visible(d["status"].as_str().unwrap_or("failed")));
                 }
             }
+            "approval.requested" => {
+                self.end_thinking();
+                eprintln!("{DIM}Approval pending: {}\nArguments: {}\nAnswer in Harness; Ctrl-C stops this run.{RESET}", terminal::visible(&s(&d["summary"])), terminal::visible(&d["arguments"].to_string()));
+            }
+            "approval.resolved" => eprintln!("{DIM}Approval {}: {}{RESET}", terminal::visible(&s(&d["approval_id"])), terminal::visible(&s(&d["decision"]))),
             "message.completed" => {
                 self.end_thinking();
                 println!();

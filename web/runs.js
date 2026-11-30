@@ -29,6 +29,9 @@ export class RunController {
     const body = kind === 'send' || kind === 'edit'
       ? { content, model: chat.model }
       : { model: chat.model };
+    if (kind === 'send' && chat.sendAttachments && chat.sendAttachments.length) {
+      body.attachments = chat.sendAttachments.map(({ type, id }) => ({ type, id }));
+    }
 
     for (let attempt = 0; attempt < 2; attempt++) {
       if (token !== chat.streamToken) return;
@@ -68,7 +71,7 @@ export class RunController {
         chat.resumeFromStart = false;
         await this.follow(chat.runId, chat.lastEventId || '0', token);
       } else {
-        this.fail(new Error("Can't reach Harness"));
+        this.fail(new Error("Can't reach the server"));
       }
     }
   }
@@ -126,7 +129,7 @@ export class RunController {
     chat.streaming = false;
     chat.runEnded = true;
     chat.setStreamingUI();
-    if (error && error.name !== 'AbortError') toast(error.message || "Can't reach Harness");
+    if (error && error.name !== 'AbortError') toast(error.message || "Can't reach the server");
     chat.renderMessages();
   }
 
@@ -200,29 +203,100 @@ export class RunController {
         }
         break;
       }
-      case 'tool.started': {
+      case 'retrieval.started': {
         const id = chat.assistantId;
         if (!id) break;
         const list = chat.toolActivities.get(id) || [];
-        list.push({ id: data.id, name: data.name, args: data.arguments, done: false, ok: true });
+        list.push({ id: 'retrieval', name: 'retrieval', args: { files: data.files || [], waiting: data.waiting_for || [] }, done: false, ok: true });
         chat.toolActivities.set(id, list);
         chat.updateStreamingNode();
         break;
       }
-      case 'tool.completed': {
+      case 'retrieval.completed':
+      case 'retrieval.failed': {
+        const id = chat.assistantId;
+        if (!id) break;
+        const tool = (chat.toolActivities.get(id) || []).find((item) => item.id === 'retrieval');
+        if (tool) {
+          tool.done = true;
+          tool.ok = event.event === 'retrieval.completed';
+        }
+        if (Array.isArray(data.sources) && data.sources.length) {
+          chat.sources.set(id, mergeSources(chat.sources.get(id) || [], data.sources));
+        }
+        chat.updateStreamingNode();
+        break;
+      }
+      case 'tool.started': {
+        const id = chat.assistantId;
+        if (!id) break;
+        const list = chat.toolActivities.get(id) || [];
+        if (!list.some((item) => item.id === data.id)) list.push({ id: data.id, name: data.name, args: data.arguments, parent: data.parent_call_id, status: 'running', done: false, ok: true });
+        chat.toolActivities.set(id, list);
+        chat.updateStreamingNode();
+        break;
+      }
+      case 'tool.completed':
+      case 'tool.failed':
+      case 'tool.cancelled': {
         const id = chat.assistantId;
         if (!id) break;
         const list = chat.toolActivities.get(id) || [];
         const tool = list.find((item) => item.id === data.id);
         if (tool) {
           tool.done = true;
-          tool.ok = data.ok !== false;
+          tool.status = data.status || event.event.slice(5);
+          tool.ok = event.event === 'tool.completed' && data.ok !== false;
+          if (typeof data.output === 'string') tool.output = data.output;
+          else if (!tool.ok && data.preview) tool.output = data.preview;
         }
         if (Array.isArray(data.sources) && data.sources.length) {
           const existing = chat.sources.get(id) || [];
           chat.sources.set(id, mergeSources(existing, data.sources));
         }
         chat.updateStreamingNode();
+        break;
+      }
+      case 'tool.output': {
+        // Live output of a command running on a remote computer.
+        const list = chat.toolActivities.get(chat.assistantId) || [];
+        const tool = list.find((item) => item.id === data.id);
+        if (tool) {
+          tool.output = ((tool.output || '') + (data.text || '')).slice(-20000);
+          chat.scheduleUpdate();
+        }
+        break;
+      }
+      case 'subagent.started':
+      case 'subagent.completed': {
+        const id = chat.assistantId;
+        if (!id) break;
+        const list = chat.subagents.get(id) || [];
+        let sub = list.find((s) => s.run_id === data.run_id);
+        if (!sub) {
+          sub = { tool_call_id: data.tool_call_id, run_id: data.run_id, conversation_id: data.conversation_id, goal: data.goal || 'Subagent', status: 'running', preview: '' };
+          list.push(sub);
+        }
+        if (event.event === 'subagent.completed') {
+          sub.status = data.status || 'done';
+          sub.preview = data.preview || data.error || '';
+        }
+        chat.subagents.set(id, list);
+        chat.updateStreamingNode();
+        break;
+      }
+      case 'run.preempted': {
+        // A background run gave the engine to a chat and will redo this step.
+        const message = chat.currentAssistant();
+        if (message) {
+          message.content = data.content || '';
+          message.thinking = data.thinking || '';
+          chat.scheduleUpdate();
+        }
+        break;
+      }
+      case 'learning.learned': {
+        chat.addLearned(data);
         break;
       }
       case 'message.completed': {
@@ -293,12 +367,19 @@ export class RunController {
   }
 }
 
+function sourceKey(source) {
+  if (source.url) return source.url;
+  if (source.file_id) return `file:${source.file_id}:${source.page ?? ''}:${source.chunk ?? ''}`;
+  return '';
+}
+
 function mergeSources(existing, incoming) {
-  const seen = new Set(existing.map((source) => source.url));
+  const seen = new Set(existing.map(sourceKey));
   const merged = [...existing];
   for (const source of incoming) {
-    if (source && source.url && !seen.has(source.url)) {
-      seen.add(source.url);
+    const key = source && sourceKey(source);
+    if (key && !seen.has(key)) {
+      seen.add(key);
       merged.push(source);
     }
   }

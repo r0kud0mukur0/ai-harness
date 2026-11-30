@@ -3,7 +3,7 @@ use std::{net::SocketAddr, path::PathBuf};
 use anyhow::{Context, bail};
 
 /// Cloudflare Access settings. When present, every request except `/healthz`
-/// must carry a valid `Cf-Access-Jwt-Assertion`.
+/// and `/v1/info` must carry a valid `Cf-Access-Jwt-Assertion`.
 #[derive(Clone, Debug)]
 pub struct AccessConfig {
     /// e.g. `https://myteam.cloudflareaccess.com`
@@ -24,6 +24,8 @@ pub struct Config {
     /// Model for new replies (HARNESS_DEFAULT_MODEL); unset = the engine's first model.
     pub default_model: Option<String>,
     pub access: Option<AccessConfig>,
+    /// Tailscale gate settings (HARNESS_TAILSCALE=1); meant for `tailscale serve`.
+    pub tailscale: Option<crate::tailscale::TailscaleConfig>,
     pub max_concurrent_runs: usize,
     /// Model for chat titles (HARNESS_TITLE_MODEL); unset = the default model.
     pub title_model: Option<String>,
@@ -60,15 +62,14 @@ impl Config {
             (None, None) => None,
             _ => bail!("set both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD, or neither"),
         };
-        // Outside loopback, refuse to run without the Access gate unless explicitly told to.
+        let tailscale = crate::tailscale::TailscaleConfig::from_env();
+        // Tailscale trusts only loopback peers; it cannot authorize a public bind.
         if access.is_none() && !bind.ip().is_loopback() && env_or("HARNESS_ALLOW_NO_ACCESS", "") != "1" {
             bail!(
-                "binding {bind} without Cloudflare Access verification; set CF_ACCESS_TEAM_DOMAIN/CF_ACCESS_AUD \
-                 (or HARNESS_ALLOW_NO_ACCESS=1 for a trusted network only)"
+                "binding {bind} without Cloudflare Access verification; set CF_ACCESS_TEAM_DOMAIN/CF_ACCESS_AUD, \
+                 bind to loopback for Tailscale, or set HARNESS_ALLOW_NO_ACCESS=1 for a trusted network only"
             );
         }
-
-
         Ok(Self {
             bind,
             database_url: std::env::var("DATABASE_URL").context("DATABASE_URL is required (postgres://...)")?,
@@ -77,6 +78,7 @@ impl Config {
             engine_api_key: env_opt("ENGINE_API_KEY"),
             default_model: env_opt("HARNESS_DEFAULT_MODEL"),
             access,
+            tailscale,
             max_concurrent_runs: env_or("HARNESS_MAX_CONCURRENT_RUNS", "2").parse().context("HARNESS_MAX_CONCURRENT_RUNS")?,
             title_model: env_opt("HARNESS_TITLE_MODEL"),
             session_days: env_or("HARNESS_SESSION_DAYS", "90").parse().context("HARNESS_SESSION_DAYS")?,

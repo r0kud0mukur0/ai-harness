@@ -24,11 +24,19 @@ as the API. There is no build step, no npm install and no CDN.
   per-chat rename/pin/archive/delete menu.
 - `settings.js` — account, devices, password change, admin invites/users,
   sign-out and account deletion.
+- `meetings.js` — explicit Meet pairing/revocation, incremental captions,
+  editable notes, user-triggered generation, and Markdown/text/JSON export.
 - `ui.js` — DOM helpers, toasts, modal/confirm dialogs, copy, browser name.
 - `icon.svg` — indigo rounded square with a white H, used as favicon and brand
   mark.
 - `markdown.test.html` / `markdown.test.js` — renderer unit tests. Open the
   HTML page; it prints PASS/FAIL and a summary.
+- `artifacts.js`, `whiteboard.js`, `sheet.js` / `dashboard.js` — the artifact
+  library, revision-aware collaboration, and the three dependency-free editors.
+- `../tests/web/artifacts.test.mjs` — Node tests for formulas, cycles, CSV,
+  transforms, dashboard source refresh and literal text handling. Run
+  `npm test --prefix web`; the manifest only enables ES modules and requires no
+  install or build step.
 
 ## Try it locally
 

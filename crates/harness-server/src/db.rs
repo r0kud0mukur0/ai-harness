@@ -11,6 +11,11 @@ use uuid::Uuid;
 
 pub type Tx = Transaction<'static, Postgres>;
 
+// Run fixtures share a read guard; database-wide recovery, pause and table-lock
+// fixtures take a write guard so they cannot mutate other fixtures' live runs.
+#[cfg(test)]
+pub static TEST_FIXTURES: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
     let pool = PgPoolOptions::new().max_connections(16).connect(url).await?;
     let (superuser, bypass): (bool, bool) =

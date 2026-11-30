@@ -571,6 +571,40 @@ impl PtySession {
     pub async fn close(&self) -> Result<(), SandboxError> {
         self.handle.unary(Op::PtyClose { pty: self.call.id }, DEFAULT_CALL_TIMEOUT).await.map(|_| ())
     }
+
+    /// A handle that writes to (and closes) this terminal while another task reads it.
+    pub fn writer(&self) -> PtyWriter {
+        PtyWriter { handle: self.handle.clone(), pty: self.call.id }
+    }
+}
+
+/// Marker printed once a [`raw_pty_argv`] terminal is in raw mode.
+pub const RAW_PTY_READY: &[u8] = b"\x1eHARNESS-PTY-RAW";
+
+/// `argv` for a PTY that carries a byte stream (e.g. an MCP stdio server):
+/// the shell switches the terminal to raw mode (no echo, no line editing, no
+/// LF to CRLF rewriting), prints [`RAW_PTY_READY`] and a newline, then execs
+/// `cmd` with stderr appended to `stderr_log`. Write nothing before the marker.
+pub fn raw_pty_argv(cmd: &str, stderr_log: &str) -> Vec<String> {
+    let script = format!("stty raw -echo 2>/dev/null; printf '\\036HARNESS-PTY-RAW\\n'; exec {cmd} 2>>{stderr_log}");
+    vec!["/bin/sh".into(), "-c".into(), script]
+}
+
+/// Write side of a [`PtySession`], usable concurrently with [`PtySession::next`].
+#[derive(Clone)]
+pub struct PtyWriter {
+    handle: SandboxHandle,
+    pty: u64,
+}
+
+impl PtyWriter {
+    pub async fn write(&self, data: &[u8]) -> Result<(), SandboxError> {
+        self.handle.unary(Op::PtyInput { pty: self.pty, data: Bytes::from(data) }, DEFAULT_CALL_TIMEOUT).await.map(|_| ())
+    }
+
+    pub async fn close(&self) -> Result<(), SandboxError> {
+        self.handle.unary(Op::PtyClose { pty: self.pty }, DEFAULT_CALL_TIMEOUT).await.map(|_| ())
+    }
 }
 
 /// Path-restricted file access inside the sandbox's `/workspace`.

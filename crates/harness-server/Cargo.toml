@@ -13,16 +13,24 @@ path = "src/main.rs"
 anyhow = "1"
 argon2 = "0.5"
 async-stream = "0.3"
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 eventsource-stream = "0.2"
 futures = "0.3"
 harness-provisioner = { path = "../harness-provisioner" }
+harness-egress = { path = "../harness-egress" }
+harness-code-mode = { path = "../harness-code-mode" }
+chacha20poly1305 = "0.10"
+rmcp = { version = "3.12", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
+reqwest13 = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+url = "2"
 hex = "0.4"
 jsonwebtoken = "9"
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+regex = "1"
+unicode-normalization = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "http2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -41,3 +49,14 @@ ipnet = "2"
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 x509-parser = "0.16"
+croner = "5.0.1"
+rrule = "0.14.0"
+chrono-tz = "0.10.4"
+# RAG (files, chunking, local embeddings)
+candle-core = "0.11"
+candle-nn = "0.11"
+candle-transformers = "0.11"
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+pdf-extract = "0.12"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"

@@ -1,0 +1,18 @@
+[
+  {"name":"arithmetic and precision","rows":2,"columns":8,"range":"A1:H1","cells":{"A1":"=1+2*3","B1":"=(1+2)*3","C1":"=8/4/2","D1":"=-2*-3","E1":"=SUM(1,2,3)","F1":"=AVERAGE(1,2)","G1":"=MIN(4,-2,3)+MAX(1,8)","H1":"=1/3"},"matrix":[[7,9,1,6,6,1.5,6,0.333333333333]]},
+  {"name":"numeric coercion and blanks","rows":3,"columns":4,"range":"A1:D3","cells":{"A1":" 2 ","A2":"1e2","A3":"+2","B1":"=A1+A2","B2":"=C3+1","B3":"=A3+1","C1":"text","C2":"=C1+1","D1":"=SUM(A1:A2)","D2":"=AVERAGE(A1:A2)","D3":"=MIN(A1:A2)"},"matrix":[[2,102,"text",102],[100,1,"#VALUE!",51],["+2","#VALUE!","",2]]},
+  {"name":"errors and cycles","rows":2,"columns":8,"range":"A1:H1","cells":{"A1":"=B1","B1":"=A1","C1":"=1/0","D1":"=AZ200","E1":"1e999","F1":"=1e308*10","G1":"=SUM(A1:A2)","H1":"=C1+1"},"matrix":[["#CYCLE!","#CYCLE!","#DIV/0!","#REF!","#NUM!","#NUM!","#CYCLE!","#DIV/0!"]]},
+  {"name":"dashboard data and literal markup","rows":3,"columns":3,"range":"A1:C3","cells":{"A1":"Month","B1":"Sales","C1":"0","A2":"<script>bad()</script>","B2":"12","C2":"oops","A3":"Feb","B3":"=B2*2","C3":"=1/0"},"matrix":[["Month","Sales",0],["<script>bad()</script>",12,"oops"],["Feb",24,"#DIV/0!"]],"series":{"headers":["Sales","Column 2"],"rows":[{"label":"<script>bad()</script>","values":[12,null]},{"label":"Feb","values":[24,null]}]}},
+  {"name":"unary nesting limit","rows":1,"columns":1,"range":"A1:A1","generated":"unary_limit","matrix":[["#LIMIT!"]]},
+  {"name":"dependency depth limit","rows":200,"columns":1,"range":"A1:A1","generated":"dependency_limit","matrix":[["#LIMIT!"]]},
+  {"name":"operation limit","rows":200,"columns":52,"range":"AZ200:AZ200","generated":"operation_limit","matrix":[["#LIMIT!"]]},
+  {"name":"range outside tab","rows":2,"columns":2,"range":"A1:C2","cells":{},"error":true},
+  {"name":"inverted range","rows":2,"columns":2,"range":"B2:A1","cells":{},"error":true},
+  {"name":"oversized range","rows":200,"columns":52,"range":"A1:AZ200","cells":{},"error":true},
+  {"name":"literal error propagation and unicode whitespace","rows":2,"columns":4,"range":"A1:D1","cells":{"A1":"#N/A","B1":"=A1","C1":"=1\u00a0+\ufeff2","D1":"=SUM(C 1:C 2)"},"matrix":[["#N/A","#N/A",3,3]]},
+  {"name":"malformed leading-zero reference","rows":2,"columns":2,"range":"A1:A1","cells":{"A1":"=A01"},"invalid":true},
+  {"name":"malformed function","rows":2,"columns":2,"range":"A1:A1","cells":{"A1":"=NOPE(1)"},"invalid":true},
+  {"name":"malformed exponent","rows":2,"columns":2,"range":"A1:A1","cells":{"A1":"=1e+"},"invalid":true},
+  {"name":"malformed inverted formula range","rows":2,"columns":2,"range":"A1:A1","cells":{"A1":"=SUM(B2:A1)"},"invalid":true},
+  {"name":"decimal midpoint precision and JS trim","rows":1,"columns":8,"range":"A1:H1","cells":{"A1":"=100000000000.5","B1":"=100000000002.5","C1":"=-100000000000.5","D1":"=1.000000000005","E1":"=1.234567890005e-12","F1":"\u00852\u0085","G1":"\ufeff2\ufeff","H1":"#CUSTOM"},"matrix":[[100000000001,100000000003,-100000000001,1.00000000001,1.23456789001e-12,"\u00852\u0085",2,"#CUSTOM"]]}
+]

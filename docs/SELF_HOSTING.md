@@ -97,7 +97,7 @@ HARNESS_ADMIN_PASSWORD=change-me docker compose exec -e HARNESS_ADMIN_PASSWORD h
 
 Replace `change-me` with a strong password. Avoid leaving passwords in shell history on shared systems.
 
-An admin can print a one-time invite code:
+Admins add users directly in the web admin UI; that is the primary path. Invite codes remain available for self-registration. An admin can print a one-time invite code:
 
 ```sh
 docker compose exec harness harness invite --role user --email you@example.com --days 7
@@ -107,7 +107,7 @@ docker compose exec harness harness invite --role user --email you@example.com -
 - `--email` is optional. Use it to restrict the invite to one email address.
 - `--days` defaults to 7 and is limited to 1 through 30 days.
 
-New users register with the invite code in the web UI or with the CLI:
+New users can register with the invite code in the web UI or with the CLI:
 
 ```sh
 harness-cli register --invite CODE --server https://ai.example.com
@@ -138,7 +138,9 @@ The Docker image sets `HARNESS_BIND=0.0.0.0:3100`, `ENGINE_KEY_FILE=/run/secrets
 | `HARNESS_WEB_DIR` | Unset; `/app/web` in the image | Directory containing the static web UI. Unset serves the API only. |
 | `CF_ACCESS_TEAM_DOMAIN` | Unset | Cloudflare Access team URL, such as `https://your-team.cloudflareaccess.com`. Set together with `CF_ACCESS_AUD`. |
 | `CF_ACCESS_AUD` | Unset | Application Audience tag for the Harness Access application. Set together with `CF_ACCESS_TEAM_DOMAIN`. |
-| `HARNESS_ALLOW_NO_ACCESS` | Unset | Must be `1` to bind the main listener to a non-loopback address without Access verification. It does not disable verification when both Access variables are set. |
+| `HARNESS_TAILSCALE` | Unset | Set to `1` to require requests to arrive through `tailscale serve` on loopback with a `Tailscale-User-Login` header. `/healthz` and `/v1/info` stay exempt. |
+| `HARNESS_TAILSCALE_USERS` | Unset | Comma-separated tailnet logins allowed by the Tailscale gate. Empty accepts any tailnet user. |
+| `HARNESS_ALLOW_NO_ACCESS` | Unset | Must be `1` to bind the main listener to a non-loopback address without Cloudflare Access verification. Tailscale alone requires a loopback bind. This option does not disable either configured gate. |
 | `HARNESS_LAN_BIND` | Unset | Enables the separate HTTPS listener when set to an address such as `0.0.0.0:8443`. |
 | `HARNESS_LAN_DOMAIN` | Required with `HARNESS_LAN_BIND` | DNS name placed in the Let's Encrypt certificate, such as `ai.example.com`. |
 | `HARNESS_LAN_NETS` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,fe80::/10` | Comma-separated client networks allowed to use the LAN listener. |
@@ -233,6 +235,37 @@ The optional listener serves HTTPS directly to private-network clients. It obtai
 
 The certificate and ACME account live in `HARNESS_TLS_DIR`. The server checks for renewal every 12 hours, renews when fewer than 30 days remain, and reloads the certificate without replacing the listener.
 
+### Option D: Tailscale
+
+This option keeps the server off the public internet. `tailscale serve` terminates HTTPS on the machine's MagicDNS name and proxies to the harness on loopback. The server accepts those requests only when they carry the identity header that `tailscale serve` adds.
+
+1. In the Tailscale admin console, enable **MagicDNS** and **HTTPS Certificates** for the tailnet (**DNS** page). Create an auth key under **Settings → Keys**.
+2. Put the key and optional settings in `deploy/.env`:
+
+   ```dotenv
+   TS_AUTHKEY=tskey-auth-change-me
+   TS_HOSTNAME=ai-harness
+   HARNESS_TAILSCALE=1
+   # Optional: comma-separated tailnet logins allowed to use the server.
+   HARNESS_TAILSCALE_USERS=you@example.com
+   ```
+
+3. Start the base stack and the Tailscale override:
+
+   ```sh
+   docker compose -f compose.yml -f compose.tailscale.yml up -d
+   ```
+
+   The override runs a `tailscale` sidecar and binds Harness to `127.0.0.1:3100` in the same network namespace. It removes the base stack's published port and serves HTTPS 443 using `deploy/tailscale-serve.json`. The sidecar uses userspace networking and needs no TUN device or extra Linux capabilities.
+
+   After editing `tailscale-serve.json`, recreate the sidecar and Harness with `docker compose -f compose.yml -f compose.tailscale.yml up -d --force-recreate tailscale harness`; the single-file mount does not support automatic config reload.
+
+4. Open `https://ai-harness.<tailnet>.ts.net` from a device signed in to the same tailnet. No Cloudflare Access service token is needed.
+
+Use a tailnet ACL to limit which devices can reach the `ai-harness` machine. The optional `HARNESS_TAILSCALE_USERS` allowlist limits which tailnet logins the server accepts. Connect from user-authenticated devices: Tailscale Serve does not add user identity headers for tagged clients, so this gate refuses them. AI Harness account sign-in still applies.
+
+Without Docker, on a host running the server on `127.0.0.1:3100`, run `tailscale serve --bg http://127.0.0.1:3100` and set `HARNESS_TAILSCALE=1` in the server environment. Keep the server bound to loopback (the default); local processes are part of this proxy's trust boundary.
+
 ## Web search
 
 AI Harness can offer `web_search` and `fetch_url` tools to models that support OpenAI-compatible tool calls. Web search needs a SearXNG instance with JSON output enabled.
@@ -321,6 +354,7 @@ A healthy server returns `200 OK` with `ok`. `/healthz` remains available when C
 - **Model not found:** Query the engine's `/v1/models` endpoint. Set `HARNESS_DEFAULT_MODEL` and `HARNESS_TITLE_MODEL` to exact IDs from its response. Check that the selected model is loaded or available and supports streaming chat.
 - **Cloudflare Access returns 302:** The request reached Access without a usable browser login or service token. Sign in through the browser's Access page. For CLI/iOS, check both service token values and the application's **Service Auth** policy. Run `harness-cli login --service-token` to replace saved CLI token values. A request that reaches AI Harness without a valid Access JWT receives `401`, not the Access login redirect.
 - **Startup says to set both Access variables:** Set both `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`, or leave both empty.
-- **Startup refuses a non-loopback bind without Access:** Configure Access, return to the loopback-only port mapping, or explicitly set `HARNESS_ALLOW_NO_ACCESS=1` only on a trusted network.
+- **Startup refuses a non-loopback bind without Access:** Configure Cloudflare Access, bind the server itself to loopback for Tailscale, or explicitly set `HARNESS_ALLOW_NO_ACCESS=1` only on a trusted network. A loopback-only Docker port mapping does not change the listener inside the container.
+- **Tailscale returns 403 `tailscale_required`:** The request did not come through `tailscale serve` (it was not from loopback, lacked `Tailscale-User-Login`, or the login is not in `HARNESS_TAILSCALE_USERS`). Open the server's `.ts.net` address with Tailscale connected.
 - **Database role can bypass row-level security:** Connect with the non-superuser `harness` role created by `postgres-init.sql`, not the `postgres` superuser or a role with `BYPASSRLS`.
 - **A changed database password is not accepted:** The initialization scripts run only on a new Postgres data volume. Changing `.env` does not change an existing role's password. Update the existing role and `DATABASE_URL` together rather than deleting the data volume.

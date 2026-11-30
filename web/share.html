@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Shared conversation</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/share.css">
+</head>
+<body class="share-page">
+  <header class="share-header">
+    <img class="share-brand" src="/icon.svg" alt="" width="32" height="32">
+    <div class="share-heading">
+      <h1 id="share-title" class="share-title">Shared conversation</h1>
+      <p id="share-meta" class="share-meta"></p>
+    </div>
+  </header>
+
+  <main class="share-main">
+    <p id="share-status" class="share-status">Loading…</p>
+    <div id="share-messages" class="share-messages"></div>
+  </main>
+
+  <footer class="share-footer">Read-only copy. Shared conversations are a snapshot.</footer>
+
+  <script type="module" src="/share.js"></script>
+</body>
+</html>

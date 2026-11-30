@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Harness Meet Companion",
+  "version": "0.1.0",
+  "description": "Explicitly capture selected live captions from your own Google Meet tab into Harness.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Harness Meet Companion"
+  }
+}

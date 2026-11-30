@@ -47,6 +47,11 @@ impl Sandboxes {
         Ok(Arc::new(Self { prov, hub, db, locks: Mutex::new(HashMap::new()) }))
     }
 
+    /// VMID ↔ address mapping of the sandbox network.
+    pub fn plan(&self) -> harness_provisioner::proto::AddressPlan {
+        self.prov.settings.plan
+    }
+
     fn lock(&self, user: Uuid) -> Arc<tokio::sync::Mutex<()>> {
         self.locks.lock().unwrap().entry(user).or_default().clone()
     }
@@ -131,6 +136,30 @@ impl Sandboxes {
         Ok(())
     }
 
+    /// Stop one user's sandbox now (ESTOP kill). The workspace is kept.
+    pub async fn stop_for(&self, user: Uuid) -> anyhow::Result<()> {
+        let lock = self.lock(user);
+        let _g = lock.lock().await;
+        let Some(vmid) = self.vmid_of(user).await? else { return Ok(()) };
+        let vmid = vmid as u32;
+        self.hub.disconnect(vmid);
+        if self.prov.status(vmid).await.is_ok_and(|i| i.status == "running") {
+            self.prov.stop(vmid, 10).await.with_context(|| format!("stopping sandbox {vmid}"))?;
+            tracing::warn!(vmid, %user, "stopped sandbox (ESTOP)");
+        }
+        Ok(())
+    }
+
+    /// Stop every sandbox (global ESTOP kill).
+    pub async fn stop_all(&self) {
+        let users: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM user_sandboxes").fetch_all(&self.db).await.unwrap_or_default();
+        for u in users {
+            if let Err(e) = self.stop_for(u).await {
+                tracing::warn!(user = %u, error = format!("{e:#}"), "ESTOP: stopping sandbox failed");
+            }
+        }
+    }
+
     /// Stop sandboxes that have not been used for a while.
     pub async fn stop_idle(&self) {
         let idle: Vec<(Uuid, i32)> = match sqlx::query_as(
@@ -162,5 +191,53 @@ impl Sandboxes {
                 Err(e) => tracing::warn!(vmid, error = %e, "sandbox status failed"),
             }
         }
+    }
+
+    #[cfg(test)]
+    pub async fn test(db: PgPool) -> Arc<Self> {
+        use harness_provisioner::{
+            control::{ControlConfig, PeerBinding},
+            pki,
+            pve::{PveClient, PveConfig},
+            sandbox::SandboxSettings,
+            secret::Secret,
+        };
+
+        let pve = PveClient::new(&PveConfig {
+            base_url: "https://127.0.0.1:1".into(),
+            node: "test".into(),
+            token_id: "test@pve!test".into(),
+            token_secret: Secret::new("test".into()),
+            fingerprint_sha256: "00".repeat(32),
+            request_timeout: Duration::from_secs(1),
+        })
+        .unwrap();
+        let prov = Provisioner::new(
+            pve,
+            SandboxSettings {
+                template_vmid: 9000,
+                pool: "agents".into(),
+                storage: "local-lvm".into(),
+                bridge: "agentnet".into(),
+                firewall_group: "sandbox".into(),
+                max_snapshots: 3,
+                plan: Default::default(),
+                firewall_settle_s: 0,
+            },
+        );
+        let ca = pki::generate_ca("test").unwrap();
+        let issuer = pki::Issuer::from_pem(&ca.cert_pem, &ca.key_pem).unwrap();
+        let srv = issuer.issue_server(&["127.0.0.1".parse().unwrap()], &[], 1).unwrap();
+        let (hub, _, _) = control::serve(ControlConfig {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ca_cert_pem: ca.cert_pem,
+            ca_key_pem: ca.key_pem,
+            server_cert_pem: srv.cert_pem,
+            server_key_pem: srv.key_pem,
+            binding: PeerBinding::Unchecked,
+        })
+        .await
+        .unwrap();
+        Arc::new(Self { prov, hub, db, locks: Mutex::new(HashMap::new()) })
     }
 }

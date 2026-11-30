@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harness Meet Companion</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <h1>Harness Meet Companion</h1>
+    <p class="muted">Use your own signed-in Meet tab. Nothing captures until you start and select its live captions area.</p>
+    <section id="pair-section">
+      <label>Pairing JSON<textarea id="pairing-json" rows="5" spellcheck="false" autocomplete="off" placeholder="Paste the one-time JSON from Harness"></textarea></label>
+      <details>
+        <summary>Or enter fields separately</summary>
+        <label>Harness server<input id="server" type="url" autocomplete="off" placeholder="https://harness.example.com"></label>
+        <label>Meeting ID<input id="meeting-id" type="text" autocomplete="off" spellcheck="false"></label>
+        <label>Capture token<input id="capture-token" type="password" autocomplete="off" spellcheck="false"></label>
+      </details>
+      <button id="pair" type="button">Save pairing &amp; request access</button>
+    </section>
+    <section id="capture-section" hidden>
+      <p id="paired" class="paired"></p>
+      <p>Open the exact Google Meet tab, enable its captions, then start. You will choose the captions container in the page.</p>
+      <button id="start" type="button" class="primary">Start on this Meet tab</button>
+      <button id="stop" type="button" class="danger">Stop &amp; revoke</button>
+      <button id="unpair" type="button">Unpair &amp; clear token</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p class="muted small">Only displayed captions are captured: no audio, chat, participant list, Google login, or cookies. Access cookies are sent only with requests to your paired Harness origin.</p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

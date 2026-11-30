@@ -4,9 +4,13 @@
 
 Open the server URL in a browser, such as `http://localhost:3100` or `https://ai.example.com`, and sign in with your email and password.
 
-If Cloudflare Access protects the server, complete its browser sign-in first. The AI Harness sign-in is separate. New users need an invite code from a server admin and can register in the web UI.
+If Cloudflare Access protects the server, complete its browser sign-in first. The AI Harness sign-in is separate. A server admin can create your account directly; invite codes are also supported for self-registration in the web UI.
 
 The server serves the web UI itself. There is no separate web build or development server to run.
+
+### Using Tailscale
+
+Install Tailscale on the device, sign in to the same tailnet as the server, and open the server's `https://ai-harness.<tailnet>.ts.net` address. No Cloudflare Access service token is needed.
 
 ## CLI
 
@@ -31,7 +35,7 @@ harness-cli login
 The first login asks for:
 
 1. **Server URL**, such as `https://ai.example.com`.
-2. **Protected by Cloudflare Access?** Enter the service token **Client ID** and **Client Secret**, or leave the Client ID empty when Access is not used. The secret prompt is hidden.
+2. **Connection**: `[d]irect`, `[c]loudflare Access`, or `[t]ailscale`. The default is Tailscale for a `.ts.net` host and Direct otherwise. Cloudflare Access asks for the service token **Client ID** and **Client Secret**; Direct and Tailscale ask for no token. The secret prompt is hidden.
 3. **Email** and **Password** for your AI Harness account. The password prompt is hidden.
 
 You can provide the server and email as flags:
@@ -42,6 +46,10 @@ harness-cli login --server https://ai.example.com --email you@example.com
 
 Use `harness-cli login --service-token` to replace the Access service token. Use `harness-cli login --no-service-token` to remove it.
 
+### Using Tailscale
+
+Install Tailscale on the computer, sign in to the same tailnet as the server, and use the server's `https://ai-harness.<tailnet>.ts.net` URL. Choose Tailscale at the connection prompt; no service token is needed. `harness-cli check` suggests `tailscale status` when the connection fails.
+
 ### Settings and secrets
 
 Non-secret settings live in `config.json` under `harness/` in the operating system's configuration directory. Common locations are:
@@ -50,7 +58,7 @@ Non-secret settings live in `config.json` under `harness/` in the operating syst
 - macOS: `~/Library/Application Support/harness/config.json`.
 - Windows: `%APPDATA%\harness\config.json`.
 
-The file contains the server URL, email address, service-token Client ID, selected model, and last conversation ID. It does not contain the password, session token, or service-token Client Secret.
+The file contains the server URL, connection type, email address, service-token Client ID, selected model, and last conversation ID. It does not contain the password, session token, or service-token Client Secret.
 
 The session token and Client Secret go to the operating system credential store where available: Windows Credential Manager, macOS Keychain, or a Linux secret service. On a system without a usable credential store, the CLI falls back to `secrets.json` beside `config.json`. On Unix-like systems, it creates that file with mode `600`.
 
@@ -127,10 +135,14 @@ Set both Access variables when the server needs a service token. Leave them unse
 The AI Harness iOS app is available separately. Its source is not in this repository.
 
 1. Enter the **Server URL**, **email**, and **password** for your AI Harness account.
-2. If the server is behind Cloudflare Access, turn on **Protected by Cloudflare Access** and paste the service token **Client ID** and **Client Secret**.
+2. Choose the **Connection type**: **Direct**, **Cloudflare Access**, or **Tailscale**. Cloudflare Access shows the service token **Client ID** and **Client Secret** fields; Direct and Tailscale need no token.
 3. Sign in. The app stores its secrets in the device Keychain.
 
-A server admin creates accounts by issuing an invite. Complete registration with that invite in the web UI or with `harness-cli register --invite CODE`. Cloudflare Access service-token sign-in does not replace the AI Harness account.
+### Using Tailscale
+
+Install Tailscale on the iPhone, sign in to the same tailnet as the server, and use the server's `https://ai-harness.<tailnet>.ts.net` URL with the Tailscale connection type. No service token is needed. The app can open the Tailscale app if the server is unreachable.
+
+A server admin can create your account directly, or issue an invite code for self-registration. Complete registration with that invite in the web UI or with `harness-cli register --invite CODE`. Cloudflare Access service-token sign-in does not replace the AI Harness account.
 
 ## Creating a Cloudflare Access service token
 

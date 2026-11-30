@@ -2,6 +2,8 @@ import { request } from './api.js';
 import { toast, modelLabel } from './ui.js';
 import { MessageView } from './messages.js';
 import { RunController } from './runs.js';
+import { anchorCards } from './learning.js';
+import { AttachmentTray } from './files.js';
 
 const PENDING_USER = 'pending-user';
 const PENDING_ASSISTANT = 'pending-assistant';
@@ -44,11 +46,15 @@ export class Chat {
     this.editingId = null;
     this.lastSend = null;
     this.toolActivities = new Map();
+    this.subagents = new Map();
     this.sources = new Map();
     this.thinkingSeconds = new Map();
+    this.learned = [];
 
     this.view = new MessageView(this);
     this.runs = new RunController(this);
+    this.attachments = new AttachmentTray(this);
+    this.sendAttachments = [];
     this.bind();
   }
 
@@ -118,12 +124,17 @@ export class Chat {
     this.queued = false;
     this.lastSend = null;
     this.toolActivities.clear();
+    this.subagents.clear();
     this.sources.clear();
     this.thinkingSeconds.clear();
+    this.learned = [];
+    this.attachments.clear();
     this.titleEl.textContent = 'New chat';
     this.setModel(this.defaultModel);
     this.renderMessages();
     this.callbacks.onActive?.(null);
+    this.callbacks.onDetail?.(null);
+    this.callbacks.onNewChat?.();
     this.inputEl.focus();
   }
 
@@ -133,6 +144,7 @@ export class Chat {
     this.conversationId = id;
     this.conversation = null;
     this.messages = [];
+    this.learned = [];
     this.assistantId = null;
     this.runId = null;
     this.lastEventId = null;
@@ -144,7 +156,7 @@ export class Chat {
       await this.loadConversation(id);
     } catch (error) {
       if (error && error.name === 'AbortError') return;
-      toast(error.message || "Can't reach Harness");
+      toast(error.message || "Can't reach the server");
       this.newChat();
     }
   }
@@ -159,8 +171,10 @@ export class Chat {
     this.titleEl.textContent = detail.conversation.title || 'New chat';
     this.renderMessages();
     this.scrollToBottom(true);
+    this.loadLearned(id);
     this.callbacks.onConversation?.(detail.conversation);
     this.callbacks.onActive?.(id);
+    this.callbacks.onDetail?.(detail);
     if (detail.active_run_id) {
       const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant');
       this.assistantId = lastAssistant ? lastAssistant.id : null;
@@ -175,20 +189,56 @@ export class Chat {
     }
   }
 
+  /** Cards the learning loop made from this conversation (shown under replies). */
+  async loadLearned(id) {
+    try {
+      const result = await request('/v1/learning/cards', { query: { conversation_id: id, limit: 100 } });
+      if (this.conversationId !== id) return;
+      this.learned = Array.isArray(result?.data) ? result.data : [];
+      if (this.learned.length) this.renderMessages();
+    } catch {
+      // Cards are extra; the chat works without them.
+    }
+  }
+
+  /** Add or update one card (from the chat stream or the learning events stream). */
+  addLearned(card) {
+    if (!card || !card.id) return;
+    if (card.conversation_id && card.conversation_id !== this.conversationId) return;
+    const index = this.learned.findIndex((c) => c.id === card.id);
+    if (index >= 0) this.learned[index] = card;
+    else this.learned.push(card);
+    this.renderMessages();
+    this.scrollToBottom();
+  }
+
+  learnedByMessage() {
+    return anchorCards(this.messages, this.learned);
+  }
+
   async send() {
     const text = this.inputEl.value.trim();
     if (!text || this.streaming) return;
+    if (!this.attachments.canSend()) {
+      toast('Wait for the upload to finish.', 'info');
+      return;
+    }
 
     if (!this.conversationId) {
       try {
-        const conversation = await request('/v1/conversations', { method: 'POST', body: { model: this.model } });
+        const extra = this.callbacks.newChatOptions?.() || {};
+        const conversation = await request('/v1/conversations', { method: 'POST', body: { model: extra.preset_id ? undefined : this.model, ...extra } });
         this.conversation = conversation;
         this.conversationId = conversation.id;
+        if (![...this.modelEl.options].some((model) => model.value === conversation.model)) {
+          this.modelEl.append(option(conversation.model, modelLabel(conversation.model)));
+        }
+        this.setModel(conversation.model);
         this.titleEl.textContent = conversation.title || 'New chat';
         this.callbacks.onConversation?.(conversation);
         this.callbacks.onActive?.(conversation.id);
       } catch (error) {
-        toast(error.message || "Can't reach Harness");
+        toast(error.message || "Can't reach the server");
         return;
       }
     }
@@ -196,10 +246,12 @@ export class Chat {
     this.inputEl.value = '';
     this.autoGrow();
     const idem = crypto.randomUUID();
-    this.lastSend = { conversationId: this.conversationId, content: text, model: this.model, idem };
+    const attachments = this.attachments.take();
+    this.sendAttachments = attachments;
+    this.lastSend = { conversationId: this.conversationId, content: text, model: this.model, idem, attachments };
     this.messages.push({
       id: PENDING_USER, conversation_id: this.conversationId, role: 'user',
-      content: text, status: 'done', sibling_ids: [],
+      content: text, status: 'done', sibling_ids: [], attachments,
     });
     this.messages.push({
       id: PENDING_ASSISTANT, conversation_id: this.conversationId, role: 'assistant',
@@ -265,7 +317,7 @@ export class Chat {
       });
       await this.loadConversation(this.conversationId);
     } catch (error) {
-      toast(error.message || "Can't reach Harness");
+      toast(error.message || "Can't reach the server");
     }
   }
 
@@ -289,6 +341,7 @@ export class Chat {
     }
     this.toolActivities.delete(PENDING_ASSISTANT);
     this.sources.delete(PENDING_ASSISTANT);
+    this.sendAttachments = this.lastSend.attachments || [];
     this.assistantId = PENDING_ASSISTANT;
     this.beginStreaming();
     this.renderMessages();
@@ -302,7 +355,7 @@ export class Chat {
       try {
         await request(`/v1/runs/${this.runId}/cancel`, { method: 'POST' });
       } catch (error) {
-        if (error.status !== 409) toast(error.message || "Can't reach Harness");
+        if (error.status !== 409) toast(error.message || "Can't reach the server");
       }
       window.setTimeout(() => {
         if (this.streaming) {
@@ -386,6 +439,7 @@ export class Chat {
       this.renderMessages();
       if (this.stick) this.scrollToBottom(true);
       this.callbacks.onConversation?.(detail.conversation);
+      this.callbacks.onDetail?.(detail);
       if (detail.active_run_id && !this.streaming) {
         const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant');
         this.assistantId = lastAssistant ? lastAssistant.id : null;
@@ -399,7 +453,7 @@ export class Chat {
         this.followRun(detail.active_run_id, '0', next);
       }
     } catch (error) {
-      if (error && error.name !== 'AbortError') toast(error.message || "Can't reach Harness");
+      if (error && error.name !== 'AbortError') toast(error.message || "Can't reach the server");
     }
   }
 

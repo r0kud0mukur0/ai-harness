@@ -4,9 +4,14 @@ AI Harness is a self-hosted, multi-user AI chat and agent platform written in Ru
 
 ## Features
 
-- Email and password accounts, admin invites, and per-device sessions.
+- Email and password accounts, admin user management, optional invite codes, groups and resource grants, and per-device sessions.
 - Streaming chat with thinking, generated titles, search, regeneration, edit-as-branch, and reply resume after a disconnect.
-- Web search through SearXNG and URL fetching.
+- Web search through SearXNG, URL fetching, and document retrieval with citations.
+- Learning memory and skills, scheduled jobs with an inbox and emergency stop, subagents, and remote sessions.
+- Artifacts: editable whiteboards, sheets and dashboards, with installable web-app (PWA) support.
+- Meetings through a browser companion in the user's own Google Meet session, with notes and reviewed artifact proposals.
+- MCP connectors, tasks, skills, elicitation and bounded file transfer; bounded JavaScript CodeMode.
+- Opt-in advisor reviews, `/ship` PR preparation and monitoring, and owner-scoped activity with a monthly recap.
 - Optional per-user Proxmox LXC sandboxes for shell and file tools. This is an advanced setup; sandbox documentation will follow.
 - A built-in web UI served by the Rust server. It uses a strict Content Security Policy and needs no build step.
 - `harness-cli` for terminals and an iOS app distributed separately.
@@ -69,9 +74,9 @@ cargo build --release -p harness-server -p harness-cli
 
 The binaries are `target/release/harness` and `target/release/harness-cli`.
 
-## Roadmap
+## Status
 
-Files and retrieval-augmented generation, memory, scheduled jobs, and remote control are in progress. The roadmap does not imply release dates or commitments.
+The features above are implemented in this repository. Optional deployment pieces such as Proxmox sandboxes, APNs push, and Google Meet pairing need their own environment setup. The iOS source is distributed separately.
 
 ## License
 

@@ -1,5 +1,6 @@
 import { request } from './api.js';
 import { h, toast, debounce, openModal, confirmDialog, sortConversations } from './ui.js';
+import { moveToFolderDialog, tagsDialog, shareDialog } from './chatmeta.js';
 
 export class Sidebar {
   constructor(callbacks = {}) {
@@ -15,6 +16,7 @@ export class Sidebar {
     this.pendingReset = false;
     this.activeId = null;
     this.menu = null;
+    this.filter = {};
 
     const search = debounce(() => this.load(true), 250);
     this.searchEl.addEventListener('input', search);
@@ -27,6 +29,11 @@ export class Sidebar {
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.closeMenu();
     });
+  }
+
+  setFilter(filter = {}) {
+    this.filter = filter;
+    this.load(true);
   }
 
   async load(reset = true) {
@@ -43,7 +50,10 @@ export class Sidebar {
     }
     try {
       const page = await request('/v1/conversations', {
-        query: { q: this.query || undefined, before: reset ? undefined : this.nextBefore, limit: 50 },
+        query: {
+          q: this.query || undefined, before: reset ? undefined : this.nextBefore, limit: 50,
+          folder_id: this.filter.folder_id, tag: this.filter.tag,
+        },
       });
       const data = Array.isArray(page?.data) ? page.data : [];
       if (reset) {
@@ -56,7 +66,7 @@ export class Sidebar {
       this.conversations = sortConversations(this.conversations);
       this.render();
     } catch (error) {
-      if (error && error.name !== 'AbortError') toast(error.message || "Can't reach Harness");
+      if (error && error.name !== 'AbortError') toast(error.message || "Can't reach the server");
     } finally {
       this.loading = false;
       this.loadingEl.hidden = true;
@@ -108,12 +118,13 @@ export class Sidebar {
     }
     const empty = this.conversations.length === 0;
     this.emptyEl.hidden = !empty || this.loading;
-    this.emptyEl.textContent = this.query ? 'No matches.' : 'No chats yet.';
+    this.emptyEl.textContent = this.query ? 'No chats match your search.' : 'No chats yet. Start a new chat.';
   }
 
   item(conversation) {
-    const item = h('div', { class: `conversation-item ${conversation.id === this.activeId ? 'active' : ''}` });
-    const open = h('button', { class: 'conv-open', type: 'button', title: conversation.title || 'New chat' },
+    const active = conversation.id === this.activeId;
+    const item = h('div', { class: `conversation-item ${active ? 'active' : ''}` });
+    const open = h('button', { class: 'conv-open', type: 'button', title: conversation.title || 'New chat', 'aria-current': active ? 'page' : undefined },
       conversation.pinned ? h('span', { class: 'conv-pin', text: '⌖', 'aria-label': 'Pinned' }) : null,
       h('span', { class: 'conv-title', text: conversation.title || 'New chat' }),
     );
@@ -123,12 +134,12 @@ export class Sidebar {
     });
 
     const menuButton = h('button', {
-      class: 'conv-menu-btn', type: 'button', 'aria-label': 'Chat options',
+      class: 'conv-menu-btn', type: 'button', 'aria-label': `Options for ${conversation.title || 'New chat'}`,
       'aria-haspopup': 'menu', 'aria-expanded': 'false', text: '⋯',
     });
     menuButton.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (this.menu && this.menu.anchor === menuButton) this.closeMenu();
+      if (this.menu && this.menu.anchor === menuButton) this.closeMenu(true);
       else this.openMenu(menuButton, conversation);
     });
 
@@ -143,25 +154,61 @@ export class Sidebar {
       const button = h('button', { type: 'button', role: 'menuitem', class: danger ? 'danger' : '', text: label });
       button.addEventListener('click', () => {
         this.closeMenu();
+        anchor.focus();
         action();
       });
       menu.append(button);
     };
     add('Rename', () => this.rename(conversation));
     add(conversation.pinned ? 'Unpin' : 'Pin', () => this.pin(conversation));
+    add('Move to folder', async () => {
+      const updated = await moveToFolderDialog(conversation);
+      if (updated) this.load(true);
+    });
+    add('Tags', async () => {
+      const tags = await tagsDialog(conversation);
+      if (tags) {
+        conversation.tags = tags;
+        this.callbacks.onTagsChanged?.();
+        if (this.filter.tag) this.load(true);
+      }
+    });
+    add('Share link', () => shareDialog(conversation));
     add('Archive', () => this.archive(conversation));
     add('Delete', () => this.delete(conversation), true);
     menu.anchor = anchor;
     anchor.setAttribute('aria-expanded', 'true');
     anchor.parentElement.append(menu);
     this.menu = menu;
+    menu.addEventListener('keydown', (event) => {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const index = items.indexOf(document.activeElement);
+      let next = null;
+      if (event.key === 'ArrowDown') next = items[(index + 1 + items.length) % items.length];
+      else if (event.key === 'ArrowUp') next = items[(index - 1 + items.length) % items.length];
+      else if (event.key === 'Home') next = items[0];
+      else if (event.key === 'End') next = items[items.length - 1];
+      else if (event.key === 'Escape' || event.key === 'Tab') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeMenu(true);
+        return;
+      }
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    });
+    menu.querySelector('button')?.focus();
   }
 
-  closeMenu() {
+  closeMenu(restoreFocus = false) {
     if (!this.menu) return;
-    if (this.menu.anchor) this.menu.anchor.setAttribute('aria-expanded', 'false');
+    const anchor = this.menu.anchor;
+    if (anchor) anchor.setAttribute('aria-expanded', 'false');
     this.menu.remove();
     this.menu = null;
+    if (restoreFocus) anchor?.focus();
   }
 
   rename(conversation) {
@@ -184,7 +231,7 @@ export class Sidebar {
         this.callbacks.onRenamed?.(conversation.id, title);
         modal.close();
       } catch (error) {
-        toast(error.message || "Can't reach Harness");
+        toast(error.message || "Can't reach the server");
       }
     };
     input.addEventListener('keydown', (event) => {
@@ -199,7 +246,7 @@ export class Sidebar {
       });
       this.upsert(updated?.conversation || { ...conversation, pinned: !conversation.pinned });
     } catch (error) {
-      toast(error.message || "Can't reach Harness");
+      toast(error.message || "Can't reach the server");
     }
   }
 
@@ -210,7 +257,7 @@ export class Sidebar {
       this.callbacks.onArchived?.(conversation.id);
       toast('Archived', 'info');
     } catch (error) {
-      toast(error.message || "Can't reach Harness");
+      toast(error.message || "Can't reach the server");
     }
   }
 
@@ -226,7 +273,7 @@ export class Sidebar {
       this.remove(conversation.id);
       this.callbacks.onDeleted?.(conversation.id);
     } catch (error) {
-      toast(error.message || "Can't reach Harness");
+      toast(error.message || "Can't reach the server");
     }
   }
 }

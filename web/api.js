@@ -18,10 +18,12 @@ export function getToken() {
 
 export function setToken(token) {
   localStorage.setItem(TOKEN_KEY, token);
+  window.dispatchEvent(new Event('harness-account-changed'));
 }
 
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new Event('harness-account-changed'));
 }
 
 export function onUnauthorized(handler) {
@@ -34,7 +36,7 @@ function authHeaders() {
 }
 
 function networkError() {
-  return new ApiError("Can't reach Harness", 0, 'network');
+  return new ApiError("Can't reach the server", 0, 'network');
 }
 
 async function errorFromResponse(response) {
@@ -71,6 +73,7 @@ function withQuery(path, query) {
 }
 
 export async function request(path, options = {}) {
+  const account = getToken();
   const { method = 'GET', body, query, headers = {}, signal } = options;
   const init = {
     method,
@@ -90,6 +93,7 @@ export async function request(path, options = {}) {
     throw networkError();
   }
 
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
   if (response.status === 401) throw signedOut();
   if (!response.ok) throw await errorFromResponse(response);
   if (response.status === 204) return null;
@@ -206,4 +210,48 @@ export async function stream(path, options = {}) {
   }
 
   return { lastId };
+}
+
+/** Upload one file (multipart). Returns the created file record. */
+export async function uploadFile(file, { knowledgeId, signal, opaque = false } = {}) {
+  const account = getToken();
+  if (opaque && file.size > 25 * 1024 * 1024) throw new ApiError('Files can be at most 25 MiB.');
+  const form = new FormData();
+  form.append('file', file, file.name || 'upload');
+  if (knowledgeId) form.append('knowledge_id', knowledgeId);
+  let response;
+  try {
+    response = await fetch(opaque ? '/v1/mcp/files' : '/v1/files', {
+      method: 'POST', headers: { Accept: 'application/json', ...authHeaders() }, body: form, signal,
+    });
+  } catch (error) {
+    if (error && error.name === 'AbortError') throw error;
+    throw networkError();
+  }
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
+  if (response.status === 401) throw signedOut();
+  if (!response.ok) throw await errorFromResponse(response);
+  return response.json();
+}
+
+/** Bounded authenticated download; never follow storage/provider URLs. */
+export async function downloadFile(id, { signal } = {}) {
+  const account = getToken();
+  const response = await fetch(`/v1/files/${encodeURIComponent(id)}/content`, { headers: authHeaders(), signal, redirect: 'error' });
+  if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
+  if (response.status === 401) throw signedOut();
+  if (!response.ok) throw await errorFromResponse(response);
+  const reader = response.body.getReader(), chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (account !== getToken()) throw new DOMException('Account changed', 'AbortError');
+      if (done) break;
+      size += value.byteLength;
+      if (size > 25 * 1024 * 1024) throw new ApiError('Download exceeds 25 MiB.');
+      chunks.push(value);
+    }
+    return new Blob(chunks, { type: 'application/octet-stream' });
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

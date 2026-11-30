@@ -1,5 +1,10 @@
+import { request } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { h, toast, copyText, shortHost, modelLabel } from './ui.js';
+import { openFeedback } from './lifeos.js';
+import { cardNode } from './learning.js';
+import { attachmentChips } from './files.js';
+import { askAdvisor } from './advisor.js';
 
 export class MessageView {
   constructor(chat) {
@@ -9,16 +14,29 @@ export class MessageView {
     this.emptyEl = chat.emptyEl;
     this.jumpEl = chat.jumpEl;
     this.inputEl = chat.inputEl;
+    this.programmaticScrollTop = null;
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.scrollToBottom());
+      this.resizeObserver.observe(this.listEl);
+      this.resizeObserver.observe(this.messagesEl);
+    }
   }
 
   renderMessages() {
     const chat = this.chat;
+    const scrollTop = this.messagesEl.scrollTop;
     this.listEl.replaceChildren();
+    this.cardsByMessage = chat.learnedByMessage ? chat.learnedByMessage() : new Map();
     for (const message of chat.messages) {
       this.listEl.append(this.messageNode(message));
     }
     this.emptyEl.hidden = chat.messages.length > 0;
-    this.updateJump();
+    if (chat.stick) {
+      this.scrollToBottom();
+    } else {
+      this.setScrollTop(scrollTop);
+      this.updateJump();
+    }
   }
 
   messageNode(message) {
@@ -38,6 +56,8 @@ export class MessageView {
         ),
       ));
     } else {
+      const chips = attachmentChips(message.attachments);
+      if (chips) node.append(chips);
       node.append(h('div', { class: 'user-bubble', text: message.content || '' }));
     }
     node.append(h('div', { class: 'message-actions' },
@@ -81,6 +101,11 @@ export class MessageView {
     this.fillSources(sources, message);
     node.append(sources);
 
+    const cards = this.cardsByMessage?.get(message.id) || [];
+    if (cards.length) {
+      node.append(h('div', { class: 'learned-list' }, cards.map((card) => cardNode(card, (updated) => chat.addLearned(updated)))));
+    }
+
     const status = h('div', { class: 'msg-status' });
     this.fillStatus(status, message);
     node.append(status);
@@ -88,6 +113,8 @@ export class MessageView {
     node.append(h('div', { class: 'message-actions' },
       h('button', { class: 'action-btn', type: 'button', dataset: { action: 'copy' }, text: 'Copy' }),
       h('button', { class: 'action-btn', type: 'button', dataset: { action: 'regenerate' }, text: 'Regenerate', disabled: chat.streaming }),
+      message.status === 'done' ? h('button', { class: 'action-btn', type: 'button', dataset: { action: 'feedback' }, text: 'Feedback' }) : null,
+      message.status === 'done' ? h('button', { class: 'action-btn', type: 'button', dataset: { action: 'advisor' }, text: 'Ask advisor' }) : null,
     ));
     const siblings = this.siblingNode(message);
     if (siblings) node.append(siblings);
@@ -109,9 +136,10 @@ export class MessageView {
   toolsFor(message) {
     const live = this.chat.toolActivities.get(message.id);
     if (live && live.length) return live;
-    const calls = message.tool_calls && Array.isArray(message.tool_calls.calls) ? message.tool_calls.calls : [];
+    const stored = message.tool_calls;
+    const calls = Array.isArray(stored) ? stored : (stored && Array.isArray(stored.calls) ? stored.calls : []);
     return calls.map((call) => ({
-      id: call.id, name: call.name, args: call.arguments, done: true, ok: call.ok !== false,
+      id: call.id, name: call.name, args: call.arguments, parent: call.parent_call_id, status: call.status, output: call.ok === false ? call.preview : '', done: true, ok: call.ok !== false,
     }));
   }
 
@@ -125,10 +153,29 @@ export class MessageView {
     switch (tool.name) {
       case 'web_search': return `Searching the web: ${args.query || ''}`;
       case 'fetch_url': return `Reading ${args.url || ''}`;
-      case 'run_shell': return 'Running a command';
+      case 'run_shell': return args.command ? `$ ${String(args.command).split('\n')[0]}` : 'Running a command';
+      case 'edit_file': return `Editing ${args.path || 'a file'}`;
+      case 'search_files': return `Searching files for ${args.pattern || ''}`;
       case 'read_file': return `Reading ${args.path || 'a file'}`;
       case 'write_file': return `Writing ${args.path || 'a file'}`;
       case 'list_files': return `Listing ${args.path || 'files'}`;
+      case 'memory': return 'Updating memory';
+      case 'skills_list': return 'Looking through skills';
+      case 'code_mode': return 'Running a tool program';
+      case 'skill_view': return `Reading skill ${args.name || ''}`;
+      case 'skill_manage': return `Updating skill ${args.name || ''}`;
+      case 'delegate_task': {
+        const n = Array.isArray(args.tasks) ? args.tasks.length : 1;
+        return n === 1 ? 'Delegating to a subagent' : `Delegating to ${n} subagents`;
+      }
+      case 'schedule': return args.action === 'create' ? `Scheduling “${args.name || 'a job'}”` : 'Managing scheduled jobs';
+      case 'kb_search': return `Searching documents: ${args.query || ''}`;
+      case 'read_document': return 'Reading a document';
+      case 'retrieval': {
+        const files = Array.isArray(args.files) ? args.files : [];
+        if (!tool.done && Array.isArray(args.waiting) && args.waiting.length) return `Waiting for ${args.waiting.join(', ')} to be processed`;
+        return files.length === 1 ? `Reading ${files[0]}` : `Reading ${files.length} documents`;
+      }
       default: return `Using ${tool.name || 'a tool'}`;
     }
   }
@@ -156,9 +203,59 @@ export class MessageView {
         : h('span', { class: 'spinner' });
       container.append(h('div', { class: 'tool-line' },
         h('span', { class: 'tool-icon' }, icon),
-        h('span', { text: this.toolLabel(tool) }),
+        h('span', { text: `${tool.parent ? 'CodeMode · ' : ''}${tool.status === 'cancelled' ? 'Cancelled · ' : tool.done && !tool.ok ? 'Failed · ' : ''}${this.toolLabel(tool)}` }),
       ));
+      if (tool.output) {
+        // Remote agent tools: show the output, open while it runs.
+        const details = h('details', { class: 'tool-output', open: !tool.done || !tool.ok },
+          h('summary', { text: tool.done ? 'Output' : 'Live output' }),
+          h('pre', { text: tool.output }),
+        );
+        container.append(details);
+      }
+      if (tool.name === 'delegate_task') container.append(this.subagentList(message, tool, container));
     }
+  }
+
+  // Subagents of a delegate_task call, nested under it. Live from the run's
+  // subagent.* events; for finished messages fetched once from the server.
+  subagentList(message, tool, container) {
+    const all = this.chat.subagents.get(message.id);
+    const list = h('div', { class: 'subagents' });
+    if (!all) {
+      if (message.status !== 'streaming' && !String(message.id).startsWith('pending')) {
+        this.chat.subagents.set(message.id, []);
+        request(`/v1/messages/${message.id}/subagents`).then((res) => {
+          const subs = (res?.data || []).map((r) => ({
+            tool_call_id: null, run_id: r.id, conversation_id: r.conversation_id, goal: r.title || 'Subagent',
+            status: r.status, preview: (r.content || r.error || '').slice(0, 300),
+          }));
+          this.chat.subagents.set(message.id, subs);
+          if (subs.length) this.fillTools(container, message);
+        }).catch(() => {});
+      }
+      return list;
+    }
+    const mine = all.filter((s) => !s.tool_call_id || s.tool_call_id === tool.id);
+    for (const sub of mine) {
+      const running = sub.status === 'running';
+      const icon = running
+        ? h('span', { class: 'spinner' })
+        : h('span', { class: sub.status === 'done' ? 'tool-ok' : 'tool-fail', text: sub.status === 'done' ? '✓' : '✗' });
+      const item = h('details', { class: 'subagent' },
+        h('summary', {},
+          h('span', { class: 'tool-icon' }, icon),
+          h('span', { class: 'subagent-goal', text: sub.goal }),
+          h('button', {
+            class: 'link-btn small', type: 'button', text: 'Open',
+            onclick: (event) => { event.preventDefault(); this.chat.openConversation(sub.conversation_id); },
+          }),
+        ),
+        h('div', { class: 'subagent-preview', text: sub.preview || (running ? 'Working…' : '') }),
+      );
+      list.append(item);
+    }
+    return list;
   }
 
   fillSources(container, message) {
@@ -168,6 +265,11 @@ export class MessageView {
     if (!sources.length) return;
     container.append(h('div', { class: 'sources-title', text: 'Sources' }));
     for (const source of sources) {
+      if (source && source.kind === 'file') {
+        const n = source.n ? `[${source.n}] ` : '';
+        container.append(h('span', { class: 'source-file', title: source.snippet || source.title || '', text: `${n}${source.title || 'Document'}` }));
+        continue;
+      }
       if (!source || !/^https?:\/\//i.test(source.url || '')) continue;
       const label = source.title || shortHost(source.url);
       container.append(h('a', {
@@ -286,6 +388,11 @@ export class MessageView {
       chat.regenerate(message);
       return;
     }
+    if (action === 'feedback' && message?.status === 'done') { openFeedback(message.id); return; }
+    if (action === 'advisor' && message?.status === 'done' && messageEl) {
+      askAdvisor(message, messageEl);
+      return;
+    }
     if (action === 'retry' && message) {
       chat.retry(message);
       return;
@@ -301,6 +408,12 @@ export class MessageView {
 
   onScroll() {
     const el = this.messagesEl;
+    const expected = this.programmaticScrollTop;
+    this.programmaticScrollTop = null;
+    if (expected !== null && Math.abs(el.scrollTop - expected) < 1) {
+      this.updateJump();
+      return;
+    }
     this.chat.stick = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
     this.updateJump();
   }
@@ -311,9 +424,15 @@ export class MessageView {
     this.jumpEl.hidden = !(overflow && !this.chat.stick && this.chat.messages.length > 0);
   }
 
+  setScrollTop(value) {
+    this.messagesEl.scrollTop = value;
+    this.programmaticScrollTop = this.messagesEl.scrollTop;
+  }
+
   scrollToBottom(force = false) {
-    if (!force && !this.chat.stick) return;
-    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+    if (force) this.chat.stick = true;
+    if (!this.chat.stick) return;
+    this.setScrollTop(this.messagesEl.scrollHeight);
     this.updateJump();
   }
 

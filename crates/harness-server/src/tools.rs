@@ -34,7 +34,7 @@ pub struct ToolOutput {
 }
 
 pub fn definitions(cfg: &Config, sandbox: bool) -> Value {
-    let mut defs = Vec::new();
+    let mut defs = crate::artifact_tools::definitions();
     if cfg.searxng_url.is_some() {
         defs.push(json!({
             "type": "function",
@@ -70,7 +70,7 @@ pub fn definitions(cfg: &Config, sandbox: bool) -> Value {
         defs.push(f(
             "run_shell",
             "Run a shell command (sh -c) in your private Linux sandbox (Debian, user `agent`, working directory /workspace, \
-             python3, git, curl, jq). Files in /workspace persist between chats. The sandbox has no internet access. \
+             python3, git, curl, jq). Files in /workspace persist between chats. Internet access, when enabled, goes through a filtering proxy (HTTP_PROXY/HTTPS_PROXY are set; only allowed sites work, and a refusal says why); the home network is never reachable. \
              Returns the exit code, stdout and stderr.",
             json!({ "command": { "type": "string" }, "timeout_s": { "type": "integer", "description": "Default 60, max 300" } }),
             &["command"],
@@ -102,6 +102,18 @@ pub struct ToolCtx<'a> {
     pub cfg: &'a Config,
     pub sandboxes: Option<&'a Sandboxes>,
     pub owner: Uuid,
+    /// Extra environment for sandbox commands (the egress proxy).
+    pub env: Vec<(String, String)>,
+    /// Document tools (kb_search, read_document) and what this run may read.
+    pub rag: Option<(&'a crate::rag::Rag, &'a crate::rag::Scope)>,
+}
+
+/// Hook for the approvals mechanism: which calls should wait for the user's OK.
+/// Nothing is gated yet; the generic approvals flow (remote workstream) should
+/// call this and pause on `Some(reason)`.
+#[allow(dead_code)]
+pub fn needs_approval(name: &str) -> Option<&'static str> {
+    crate::artifact_tools::writes(name).then_some("Approve these artifact changes? Review the target, revision and proposed operations.")
 }
 
 pub fn is_sandbox_tool(name: &str) -> bool {
@@ -111,10 +123,15 @@ pub fn is_sandbox_tool(name: &str) -> bool {
 pub async fn run(ctx: &ToolCtx<'_>, name: &str, args: &str) -> anyhow::Result<ToolOutput> {
     let args: Value = if args.trim().is_empty() { json!({}) } else { serde_json::from_str(args).context("tool arguments are not valid JSON")? };
     let s = |k: &str| args[k].as_str().map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("missing argument {k:?}"));
+    if crate::rag::Rag::is_tool(name) {
+        let (rag, scope) = ctx.rag.context("document tools are not available in this chat")?;
+        let (text, sources) = rag.run_tool(ctx.owner, scope, name, &args).await?;
+        return Ok(ToolOutput { text: clip(&text, MAX_RESULT_CHARS), sources });
+    }
     if is_sandbox_tool(name) {
         let sb = ctx.sandboxes.context("sandboxes are not available on this server")?;
         let h = sb.ensure(ctx.owner).await?;
-        return sandbox_tool(&h, name, &args).await;
+        return sandbox_tool(&h, name, &args, &ctx.env).await;
     }
     match name {
         "web_search" => web_search(ctx.cfg, s("query")?).await,
@@ -131,7 +148,7 @@ fn ws_path(p: &str) -> String {
     if p.is_empty() { ".".into() } else { p.to_string() }
 }
 
-async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value) -> anyhow::Result<ToolOutput> {
+async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value, env: &[(String, String)]) -> anyhow::Result<ToolOutput> {
     let text = |t: String| Ok(ToolOutput { text: clip(&t, MAX_RESULT_CHARS), sources: vec![] });
     let arg = |k: &str| args[k].as_str().unwrap_or("");
     match name {
@@ -143,6 +160,7 @@ async fn sandbox_tool(h: &SandboxHandle, name: &str, args: &Value) -> anyhow::Re
             let secs = args["timeout_s"].as_u64().unwrap_or(60).clamp(1, 300);
             let mut req = ExecRequest::shell(cmd).timeout_ms(secs * 1000);
             req.max_output_bytes = Some(64 * 1024);
+            req.env.extend(env.iter().cloned());
             let out = h.exec_collect(req).await?;
             let st = &out.status;
             let status = match (st.code, st.signal) {
