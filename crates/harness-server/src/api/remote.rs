@@ -48,6 +48,25 @@ pub async fn events(State(st): State<AppState>, u: AuthUser) -> ApiResult<Respon
     Ok(Sse::new(s).keep_alive(keep_alive()).into_response())
 }
 
+/// Active runs for the signed-in account, so any client can see and control
+/// work started elsewhere. Finished runs are not listed.
+pub async fn list_runs(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Value>> {
+    let owner = u.user.id;
+    let active = st.runs.active_for(owner);
+    let mut tx = db::tenant_tx(&st.db, owner).await?;
+    let mut data = Vec::with_capacity(active.len());
+    for (run_id, conversation_id) in active {
+        let title: Option<String> = sqlx::query_scalar::<_, Option<String>>("SELECT title FROM conversations WHERE id = $1")
+            .bind(conversation_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+        data.push(json!({ "run_id": run_id, "conversation_id": conversation_id, "title": title }));
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "data": data })))
+}
+
 // ---------- approvals ----------
 
 pub async fn list_approvals(State(st): State<AppState>, u: AuthUser) -> Json<Value> {

@@ -46,6 +46,7 @@ When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: 
 | POST | `/v1/conversations/{id}/messages` | `{content, parent_id?, model?, stream?: true}` | SSE stream of the reply (or 202 `{run_id,…}` with `stream:false`) |
 | POST | `/v1/messages/{id}/regenerate` | `{model?}` (id = the assistant message) | SSE, a new sibling reply |
 | POST | `/v1/messages/{id}/edit` | `{content, model?}` (id = a user message) | SSE, a new sibling user message + reply |
+| GET | `/v1/runs` | | `{data: [{run_id, conversation_id, title}]}`: active runs for this account, newest first |
 | GET | `/v1/runs/{id}/events` | `Last-Event-ID` header or `?after=N` | SSE: replays from that event, then live |
 | POST | `/v1/runs/{id}/cancel` | | 204 |
 
@@ -728,6 +729,8 @@ PDF extraction still runs in-process. The text, page and chunk limits bound work
 Each `kb` also carries `access`: `{owner, direct_share, direct_grant_ids, group_managed, can_leave}`. It describes only the caller's own paths and never lists other grantees. `can_leave` is true for a recipient with a direct share or direct grant; a group-only recipient has no Leave action and must be removed from the group by an admin. `DELETE /v1/knowledge/{id}/access` on a group-only base returns `removed: 0, group_managed: true`; on mixed direct and group access it removes the direct path and reports that group access remains.
 
 `kb` = `{id, owner_id, owner_name, name, description, file_count, shared_with_me, created_at, updated_at}`.
+
+**CLI sessions.** `harness-cli ls` marks conversations with an active run (`▶`). `harness-cli sessions` lists active runs across every conversation; `harness-cli sessions cancel RUN_ID --yes` stops one. Continue any conversation with `harness-cli chat --conv CONVERSATION_ID`. The same conversations and active runs are visible from the web and iOS clients, which use the same account.
 
 **CLI.** The `file` and `knowledge` families cover every route above; run any command with `--help` for its fields:
 

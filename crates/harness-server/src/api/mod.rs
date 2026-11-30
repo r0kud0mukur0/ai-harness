@@ -90,6 +90,7 @@ fn routes(state: &AppState) -> Router<AppState> {
         .route("/v1/advisor/models", get(advisor::models))
         .route("/v1/advisor/reviews", get(advisor::list_reviews).post(advisor::create_review))
         .route("/v1/advisor/reviews/{id}", get(advisor::get_review))
+        .route("/v1/runs", get(remote::list_runs))
         .route("/v1/runs/{id}/events", get(chat::run_events))
         .route("/v1/runs/{id}/cancel", post(chat::cancel_run))
         // collaborative artifacts

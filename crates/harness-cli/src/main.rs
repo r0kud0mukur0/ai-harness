@@ -43,6 +43,19 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum Sessions {
+    /// List active runs across every conversation on this account
+    List,
+    /// Cancel an active run by id or unique prefix
+    Cancel {
+        id: String,
+        /// Required when stdin is not interactive
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Scheduled jobs: create, update, preview, run, pause and history.
     Job { #[command(subcommand)] command: autonomy::Job, #[arg(long, global=true)] json: bool },
@@ -52,6 +65,8 @@ enum Cmd {
     Autonomy { #[command(subcommand)] command: autonomy::Autonomy, #[arg(long, global=true)] json: bool },
     /// List delegated runs and cancel an existing run.
     Subagent { #[command(subcommand)] command: autonomy::Subagent, #[arg(long, global=true)] json: bool },
+    /// Active chat runs across all your conversations, and their controls.
+    Sessions { #[command(subcommand)] command: Option<Sessions>, #[arg(long, global=true)] json: bool },
     /// Connector tasks, input requests, remote skills, private files and approvals.
     Mcp { #[command(subcommand)] command: mcp::Command, #[arg(long, global=true)] json: bool },
     /// Meetings, companion capture grants, notes, exports and reviewed artifact proposals.
@@ -261,6 +276,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Cmd::Check => check(&cfg).await,
         Cmd::Chat { message, cont, conv, model, thinking } => chat(&mut cfg, message, cont, conv, model, thinking).await,
+        Cmd::Sessions { command, json } => sessions(&cfg, command.unwrap_or(Sessions::List), json).await,
         Cmd::Agent { dir, message, cont, yolo, mode, model, shell } => {
             let mode = if yolo { Some("yolo".to_string()) } else { mode };
             agent::run(&mut cfg, agent::AgentArgs { dir, mode, cont, model, shell, message }).await
@@ -271,12 +287,21 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             if let Some(q) = query {
                 path.push_str(&format!("&q={}", urlencode(&q)));
             }
+            let active: Vec<String> = c.get("/v1/runs").await?["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r["conversation_id"].as_str())
+                .map(str::to_string)
+                .collect();
             for conv in c.get(&path).await?["data"].as_array().cloned().unwrap_or_default() {
+                let id = s(&conv["id"]);
                 println!(
-                    "{}  {}  {}{}",
-                    short(s(&conv["id"]).as_str()),
+                    "{}  {}  {}{}{}",
+                    short(&id),
                     s(&conv["updated_at"]).get(..16).unwrap_or("").replace('T', " "),
                     if conv["pinned"] == json!(true) { "* " } else { "" },
+                    if active.iter().any(|a| a == &id) { "▶ " } else { "" },
                     conv["title"].as_str().unwrap_or("New chat")
                 );
             }
@@ -586,6 +611,72 @@ async fn resolve(c: &Client, id: &str) -> anyhow::Result<String> {
         1 => Ok(hits[0].clone()),
         0 => bail!("no conversation matches {id}"),
         n => bail!("{n} conversations match {id}; give more characters"),
+    }
+}
+
+async fn sessions(cfg: &Config, cmd: Sessions, json_out: bool) -> anyhow::Result<()> {
+    let c = signed_in(cfg)?;
+    match cmd {
+        Sessions::List => {
+            let v = c.get("/v1/runs").await?;
+            if json_out {
+                println!("{}", serde_json::to_string(&v)?);
+                return Ok(());
+            }
+            let runs = v["data"].as_array().cloned().unwrap_or_default();
+            if runs.is_empty() {
+                println!("no active sessions");
+                return Ok(());
+            }
+            for r in runs {
+                println!(
+                    "{}  {}  {}",
+                    short(s(&r["run_id"]).as_str()),
+                    short(s(&r["conversation_id"]).as_str()),
+                    r["title"].as_str().unwrap_or("New chat")
+                );
+            }
+        }
+        Sessions::Cancel { id, yes } => {
+            if !yes {
+                if !std::io::stdin().is_terminal() {
+                    bail!("--yes is required when stdin is not interactive");
+                }
+                let answer = prompt("Cancel this session? [y/N]", Some("n"))?;
+                if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                    bail!("not cancelled");
+                }
+            }
+            let id = resolve_run(&c, &id).await?;
+            c.post(&format!("/v1/runs/{id}/cancel"), &json!({})).await?;
+            if json_out {
+                println!("{}", serde_json::to_string(&json!({ "cancelled": id }))?);
+            } else {
+                println!("cancelled {id}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Full run id from an id or a unique prefix among active runs.
+async fn resolve_run(c: &Client, id: &str) -> anyhow::Result<String> {
+    if id.len() == 36 {
+        return Ok(id.to_string());
+    }
+    let all = c.get("/v1/runs").await?;
+    let hits: Vec<String> = all["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["run_id"].as_str())
+        .filter(|i| i.starts_with(id) || i.ends_with(id))
+        .map(str::to_string)
+        .collect();
+    match hits.len() {
+        1 => Ok(hits[0].clone()),
+        0 => bail!("no active run matches {id}"),
+        n => bail!("{n} active runs match {id}; give more characters"),
     }
 }
 
