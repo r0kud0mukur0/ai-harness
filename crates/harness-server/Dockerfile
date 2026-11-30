@@ -8,7 +8,7 @@ RUN cargo build --release --locked -p harness-server -p harness-code-mode --bin 
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home /data harness && mkdir -p /data && chown harness /data
+    && useradd --system --uid 10001 --home /data harness && mkdir -p /data && chown harness /data && chmod 0777 /data
 COPY --from=build /src/target/release/harness /usr/local/bin/harness
 COPY --from=build /src/target/release/harness-code-mode-worker /usr/local/bin/harness-code-mode-worker
 COPY web /app/web
