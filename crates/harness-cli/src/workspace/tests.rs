@@ -247,3 +247,47 @@ fn projects_preserve_drafts_bind_chats_and_do_not_repeat_creation() {
     assert_eq!(s.current.as_deref(),Some("new-chat"));
     assert_eq!(s.chat_states["old"].draft.text,"Keep my draft");
 }
+
+#[test]
+fn slash_menu_filters_selects_completes_and_never_sends_unknown_commands() {
+    let mut s=state(); s.initial_pending=false;
+    key(&mut s,KeyCode::Char('/'),KeyModifiers::NONE);
+    assert!(s.command_menu().unwrap().len()>10);
+    key(&mut s,KeyCode::Down,KeyModifiers::NONE);
+    assert_eq!(s.command_selected,1);
+    key(&mut s,KeyCode::Enter,KeyModifiers::NONE);
+    assert!(s.editor().text.is_empty());
+    s.editor_mut().insert("/proj");
+    assert_eq!(s.command_menu().unwrap().len(),3);
+    key(&mut s,KeyCode::Tab,KeyModifiers::NONE);
+    assert_eq!(s.editor().text,"/projects ");
+    assert!(s.command_menu().is_none());
+    key(&mut s,KeyCode::Enter,KeyModifiers::NONE);
+    assert_eq!(s.view,View::Projects);
+    key(&mut s,KeyCode::Char('/'),KeyModifiers::NONE);
+    assert_eq!(s.view,View::Chat);
+    assert!(s.command_menu().is_some());
+    *s.editor_mut()=Editor{text:"/project-new".into(),cursor:12};
+    assert!(key(&mut s,KeyCode::Enter,KeyModifiers::NONE).is_empty());
+    assert_eq!(s.editor().text,"/project-new ");
+    *s.editor_mut()=Editor{text:"/not-a-command".into(),cursor:14};
+    assert!(key(&mut s,KeyCode::Enter,KeyModifiers::NONE).is_empty());
+    assert_eq!(s.editor().text,"/not-a-command");
+}
+
+#[test]
+fn command_palette_escape_restores_draft_and_renders_at_small_sizes() {
+    let mut s=state();open(&mut s,"saved");s.editor_mut().insert("Keep this message");
+    key(&mut s,KeyCode::Char('p'),KeyModifiers::CONTROL);
+    for (width,height) in [(80,24),(40,12),(24,5)] {
+        let mut terminal=Terminal::new(TestBackend::new(width,height)).unwrap();
+        terminal.draw(|f|render::render(f,&mut s)).unwrap();
+        if height>12 {
+            let text=terminal.backend().buffer().content.iter().map(|cell|cell.symbol()).collect::<String>();
+            assert!(text.contains("/chats"));assert!(text.contains("Find and resume"));
+        }
+    }
+    key(&mut s,KeyCode::Esc,KeyModifiers::NONE);
+    assert_eq!(s.editor().text,"Keep this message");
+    assert!(s.command_menu().is_none());
+}

@@ -158,7 +158,7 @@ The server must also have the correct `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD
 
 ## Interactive terminal workspace
 
-Run `harness-cli` without a subcommand in a terminal. Use `/chats` to find a conversation, `/sessions` to follow running work, `/projects` for projects, `/models` to choose a model, and `/help` for shortcuts. Exiting detaches; `/cancel` stops the current run. All clients use the same server conversations.
+Run `harness-cli` without a subcommand in a terminal. Type `/` to browse commands with descriptions; type to filter, use arrow keys to select, Tab to complete, Enter to run, and Escape to dismiss. Ctrl+P opens the command palette while preserving your message draft. Use `/chats` to find a conversation, `/sessions` to follow running work, `/projects` for projects, `/models` to choose a model, and `/help` for shortcuts. Exiting detaches; `/cancel` stops the current run. All clients use the same server conversations.
 
 Create a private project with `/project-new Project name`, or connect an owned agent with `/project-connect AGENT_ID Project name`. In the project chat list, press `n` for a new chat or `m` for its map. Detailed map editing, impact, archive and restore commands are under `harness-cli projects --help`. Coding availability depends on the server sandbox or connected workspace. Maps show known relationships and may be incomplete.
 

@@ -7,6 +7,34 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::{client::Event, terminal};
 
+pub struct SlashCommand {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub arguments: &'static str,
+}
+
+pub const COMMANDS: &[SlashCommand] = &[
+    SlashCommand { name: "/chats", description: "Find and resume a chat", arguments: "" },
+    SlashCommand { name: "/new", description: "Start a new chat", arguments: "" },
+    SlashCommand { name: "/model", description: "Choose your model", arguments: "" },
+    SlashCommand { name: "/projects", description: "Browse project chats and maps", arguments: "" },
+    SlashCommand { name: "/sessions", description: "Follow running work", arguments: "" },
+    SlashCommand { name: "/approvals", description: "Review pending tool requests", arguments: "" },
+    SlashCommand { name: "/workspaces", description: "Open a connected coding workspace", arguments: "" },
+    SlashCommand { name: "/connectors", description: "View connectors and tasks", arguments: "" },
+    SlashCommand { name: "/files", description: "Browse stored files", arguments: "" },
+    SlashCommand { name: "/project-new", description: "Create a private project", arguments: "NAME" },
+    SlashCommand { name: "/project-connect", description: "Connect an existing workspace", arguments: "AGENT_ID NAME" },
+    SlashCommand { name: "/switch", description: "Resume a chat by ID", arguments: "CHAT_ID" },
+    SlashCommand { name: "/cancel", description: "Stop the current run", arguments: "" },
+    SlashCommand { name: "/retry", description: "Retry the last failed action", arguments: "" },
+    SlashCommand { name: "/help", description: "Show shortcuts and detailed commands", arguments: "" },
+    SlashCommand { name: "/exit", description: "Leave while remote work continues", arguments: "" },
+    SlashCommand { name: "/models", description: "Choose your model", arguments: "" },
+    SlashCommand { name: "/stop", description: "Stop the current run", arguments: "" },
+    SlashCommand { name: "/quit", description: "Leave while remote work continues", arguments: "" },
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     #[default]
@@ -303,6 +331,8 @@ pub struct State {
     pub current: Option<String>,
     pub new_draft: Editor,
     pub command_editor: Option<Editor>,
+    pub command_selected: usize,
+    pub command_dismissed: Option<String>,
     pub search: String,
     pub next_before: Option<String>,
     pub list_generation: u64,
@@ -365,6 +395,8 @@ impl State {
             current: None,
             new_draft: Editor::default(),
             command_editor: None,
+            command_selected: 0,
+            command_dismissed: None,
             search: String::new(),
             next_before: None,
             list_generation: 0,
@@ -525,15 +557,57 @@ impl State {
         vec![Effect::Attach { run_id: run_id.to_string(), after }]
     }
 
+    pub fn command_menu(&self) -> Option<Vec<&'static SlashCommand>> {
+        let editor = self.editor();
+        let query = &editor.text;
+        if self.view != View::Chat || !query.starts_with('/') || query.chars().any(char::is_whitespace)
+            || editor.cursor != query.len() || self.command_dismissed.as_ref() == Some(query) { return None; }
+        let mut commands: Vec<_> = COMMANDS.iter().filter(|c| c.name.starts_with(query.as_str())).collect();
+        commands.sort_by_key(|c| c.name != query.as_str());
+        Some(commands)
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         if self.quit_armed && key.code == KeyCode::Enter { self.quit = true; return vec![]; }
-        if control && key.code == KeyCode::Char('p') {
+        if (control && key.code == KeyCode::Char('p')) || (self.view != View::Chat && !control && !alt && key.code == KeyCode::Char('/')) {
+            self.command_selected = 0; self.command_dismissed = None;
             self.command_editor = Some(Editor { text: "/".into(), cursor: 1 });
             self.view = View::Chat;
             return vec![];
         }
+        if let Some(matches) = self.command_menu() {
+            if !control && !alt {
+                match key.code {
+                    KeyCode::Up | KeyCode::BackTab => {
+                        self.command_selected = if matches.is_empty() { 0 } else { (self.command_selected + matches.len() - 1) % matches.len() };
+                        return vec![];
+                    }
+                    KeyCode::Down => {
+                        self.command_selected = if matches.is_empty() { 0 } else { (self.command_selected + 1) % matches.len() };
+                        return vec![];
+                    }
+                    KeyCode::Esc => {
+                        self.command_dismissed = Some(self.editor().text.clone());
+                        if self.command_editor.is_some() { self.command_editor = None; }
+                        return vec![];
+                    }
+                    KeyCode::Enter | KeyCode::Tab => {
+                        if let Some(command) = matches.get(self.command_selected.min(matches.len().saturating_sub(1))) {
+                            let text = format!("{}{}", command.name, if key.code == KeyCode::Tab || !command.arguments.is_empty() { " " } else { "" });
+                            *self.editor_mut() = Editor { cursor: text.len(), text };
+                            self.command_selected = 0;
+                            if key.code == KeyCode::Enter && command.arguments.is_empty() { return self.begin_send(); }
+                            if !command.arguments.is_empty() { self.status(format!("{} {}", command.name, command.arguments)); }
+                        } else { self.status("No matching command. Edit the name or press Esc."); }
+                        return vec![];
+                    }
+                    _ => { self.command_selected = 0; }
+                }
+            }
+        }
+        if matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete) && !control && !alt { self.command_dismissed = None; }
         if control && key.code == KeyCode::Char('k') { return self.open_view(View::Chats); }
         if control && key.code == KeyCode::Char('c') {
             return self.ctrl_c();

@@ -42,9 +42,12 @@ pub fn render(frame: &mut Frame, state: &mut State) {
         return;
     }
     let composer_height = if state.view == View::Chat { composer_height(state, area.width.saturating_sub(4), area.height) } else { 0 };
+    let menu = state.command_menu();
+    let menu_height = menu.as_ref().map(|items| (items.len().max(1) as u16 + 2).min(9).min(area.height.saturating_sub(composer_height + 7))).unwrap_or(0);
     let rows = Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(1),
+        Constraint::Length(menu_height),
         Constraint::Length(composer_height),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -59,10 +62,24 @@ pub fn render(frame: &mut Frame, state: &mut State) {
         render_main(frame, state, rows[1], palette);
     }
     if composer_height > 0 {
-        render_composer(frame, state, rows[2], palette);
+        render_composer(frame, state, rows[3], palette);
+    }
+    if menu_height > 0 {
+        let commands = menu.as_ref().unwrap();
+        let block = Block::default().borders(Borders::TOP).title(" Commands · ↑↓ select · Tab complete · Enter run · Esc close ");
+        if commands.is_empty() {
+            frame.render_widget(Paragraph::new("No matching commands").block(block), rows[2]);
+        } else {
+            let items = commands.iter().map(|c| ListItem::new(Line::from(vec![
+                Span::styled(format!("{:<18}", c.name), palette.accent()),
+                Span::raw(c.description),
+            ]))).collect::<Vec<_>>();
+            let mut selected = ListState::default(); selected.select(Some(state.command_selected.min(items.len()-1)));
+            frame.render_stateful_widget(List::new(items).block(block).highlight_symbol("› ").highlight_style(Style::default().add_modifier(Modifier::REVERSED)), rows[2], &mut selected);
+        }
     }
     let status_style = if state.error { palette.error() } else { palette.muted() };
-    frame.render_widget(Paragraph::new(clean(&state.status)).style(status_style), rows[3]);
+    frame.render_widget(Paragraph::new(clean(&state.status)).style(status_style), rows[4]);
     let shortcuts = match state.view {
         View::Projects => "↑/↓ select · Enter open · /project-new NAME · Esc back",
         View::ProjectChats => "Enter resume · n new chat · m map · PgDn next page · Esc back",
@@ -77,7 +94,7 @@ pub fn render(frame: &mut Frame, state: &mut State) {
         View::Connectors | View::Files => "Read-only status · Ctrl+R retry · Esc back · /help for detailed commands",
         View::Help => "Esc back · Ctrl+E activity details · Ctrl+Q quit (draft confirmation)",
     };
-    frame.render_widget(Paragraph::new(shortcuts).style(palette.muted()), rows[4]);
+    frame.render_widget(Paragraph::new(shortcuts).style(palette.muted()), rows[5]);
 }
 
 fn render_header(frame: &mut Frame, state: &State, area: Rect, palette: Palette) {
