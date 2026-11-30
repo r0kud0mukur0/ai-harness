@@ -439,6 +439,7 @@ document.getElementById('meetings-btn').addEventListener('click', () => {
 });
 
 function openSettingsModal() {
+  closeDrawer();
   openSettings({
     user,
     onMcp: () => openMcp({ user, onAttach: file => { showChat(); chat.attachments.addStoredFile(file); } }),
@@ -642,7 +643,7 @@ function openTools() {
 document.getElementById('tools-btn').addEventListener('click',openTools);
 
 for (const [rail,target] of [['inbox','inbox-btn'],['projects','projects-btn'],['tools','tools-btn'],['settings','settings-btn']]) document.getElementById('rail-'+rail).addEventListener('click',()=>document.getElementById(target).click());
-document.getElementById('rail-chats').addEventListener('click',()=>{showChat();searchInput.focus();});
+document.getElementById('rail-chats').addEventListener('click',()=>{if(!showChat())return;closeDrawer();if(!compactView.matches)searchInput.focus();});
 document.getElementById('sidebar-account').addEventListener('click',openSettingsModal);
 document.getElementById('rail-home').addEventListener('click',()=>document.getElementById('rail-chats').click());
 sidebar.callbacks.onProjects=projects=>{
