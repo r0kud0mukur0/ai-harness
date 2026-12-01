@@ -480,3 +480,12 @@ pub async fn import_hermes(State(st): State<AppState>, u: AuthUser, Json(b): Jso
     }
     Ok(Json(json!(report)))
 }
+
+/// Owner-private evidence for bounded answer comparisons; never shared with project members.
+#[derive(Deserialize)] pub struct ExperimentQuery { card_id: Option<Uuid> }
+pub async fn experiments(State(st): State<AppState>, u: AuthUser, Query(q): Query<ExperimentQuery>) -> ApiResult<Json<Value>> {
+    let mut tx=db::tenant_tx(&st.db,u.user.id).await?;
+    let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',e.id,'conversation_id',e.conversation_id,'project_id',e.project_id,'card_id',e.card_id,'created_at',e.created_at,'evidence',e.evidence) FROM learning_experiments e WHERE ($1::uuid IS NULL OR e.card_id=$1) ORDER BY created_at DESC LIMIT 50").bind(q.card_id).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"data":rows})))
+}

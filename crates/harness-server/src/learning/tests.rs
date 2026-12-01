@@ -399,3 +399,18 @@ async fn project_skill_scope_filters_autoload_list_read_and_manage() {
     // Having viewed a skill earlier in the run does not authorize it after reassignment.
     assert!(call(&db,&mut run,"skill_manage",json!({"action":"edit","name":"scoped-procedure","content":"changed"})).await.is_err());
 }
+
+#[tokio::test]
+async fn contrast_evidence_is_owner_private_and_chat_deletion_cascades() {
+    let db=need_db!();let owner=user(&db).await;let other=user(&db).await;let conv=conversation(&db,owner).await;
+    let id=Uuid::now_v7();
+    let mut tx=db::tenant_tx(&db,owner).await.unwrap();
+    sqlx::query("INSERT INTO learning_experiments(id,owner_id,conversation_id,evidence) VALUES($1,$2,$3,$4)")
+        .bind(id).bind(owner).bind(conv).bind(json!({"adopt":false,"baseline":"private"})).execute(&mut *tx).await.unwrap();tx.commit().await.unwrap();
+    let mut tx=db::tenant_tx(&db,other).await.unwrap();
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM learning_experiments WHERE id=$1").bind(id).fetch_one(&mut *tx).await.unwrap();assert_eq!(count,0);tx.commit().await.unwrap();
+    let mut tx=db::tenant_tx(&db,owner).await.unwrap();
+    sqlx::query("DELETE FROM conversations WHERE id=$1").bind(conv).execute(&mut *tx).await.unwrap();
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM learning_experiments WHERE id=$1").bind(id).fetch_one(&mut *tx).await.unwrap();assert_eq!(count,0);tx.commit().await.unwrap();
+    sqlx::query("DELETE FROM users WHERE id=ANY($1)").bind(vec![owner,other]).execute(&db).await.unwrap();
+}

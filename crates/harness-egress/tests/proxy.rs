@@ -83,6 +83,31 @@ fn allow(p: &str) -> Rule {
 }
 
 #[tokio::test]
+async fn provider_bridge_is_one_fixed_request_not_a_private_tunnel() {
+    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address=listener.local_addr().unwrap();
+    let cfg=ProxyConfig {provider_bridge:Some(("example.org".into(),"127.0.0.1:9".parse().unwrap())),..Default::default()};
+    tokio::spawn(Proxy::new(cfg,policy(Mode::Allowlist,vec![allow("harness-provider.internal")],vec![80,443])).serve(listener));
+    for request in [
+        "CONNECT harness-provider.internal:443 HTTP/1.1\r\n\r\n",
+        "POST http://harness-provider.internal/v1/me HTTP/1.1\r\n\r\n",
+        "GET http://harness-provider.internal/v1/provider-bridge/completions HTTP/1.1\r\n\r\n",
+        "POST http://harness-provider.internal:8443/v1/provider-bridge/completions HTTP/1.1\r\n\r\n",
+    ] {assert!(send(address,request).await.starts_with("HTTP/1.1 403"));}
+    for headers in [
+        "Authorization: Bearer hs_test\r\nContent-Length: 2",
+        "Authorization: Bearer hpb_test\r\nContent-Length: 2\r\nContent-Length: 2",
+        "Authorization: Bearer hpb_test\r\nContent-Length: 2\r\nTransfer-Encoding: chunked",
+        "Authorization: Bearer hpb_test\r\nContent-Length: 999999",
+    ] {
+        let request=format!("POST http://harness-provider.internal/v1/provider-bridge/completions HTTP/1.1\r\n{headers}\r\n\r\n{{}}");
+        assert!(send(address,&request).await.starts_with("HTTP/1.1 400"));
+    }
+    let request="POST http://harness-provider.internal/v1/provider-bridge/completions HTTP/1.1\r\nAuthorization: Bearer hpb_test\r\nContent-Length: 2\r\n\r\n{}GET /admin HTTP/1.1\r\n\r\n";
+    assert!(send(address,request).await.starts_with("HTTP/1.1 400"));
+}
+
+#[tokio::test]
 async fn plain_http_is_forwarded_with_connection_close() {
     let up = upstream().await;
     let pol = policy(Mode::Allowlist, vec![allow("localhost")], vec![up]);

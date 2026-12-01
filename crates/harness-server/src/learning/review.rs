@@ -79,7 +79,7 @@ fn clip(s: &str, n: usize) -> String {
 
 /// Engine call on the learning class: waits for an idle engine and retries
 /// whenever an interactive request preempts it. Gives up after `deadline`.
-async fn complete_low_priority(state: &AppState, model: &str, messages: &[ChatMessage], max_tokens: u32, deadline: Duration) -> anyhow::Result<String> {
+pub(super) async fn complete_low_priority(state: &AppState, model: &str, messages: &[ChatMessage], max_tokens: u32, deadline: Duration) -> anyhow::Result<String> {
     let expires = Instant::now() + deadline;
     loop {
         let permit = tokio::select! {
@@ -173,6 +173,8 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
             index.push(format!("- {}: {}", skill.name, clip(&skill.description, 100)));
         }
     }
+    let lessons: Vec<Value> = sqlx::query_scalar("SELECT e.evidence->'comparison' FROM learning_experiments e JOIN learning_events c ON c.id=e.card_id WHERE c.status='applied' AND e.project_id IS NOT DISTINCT FROM $1 ORDER BY e.created_at DESC LIMIT 3")
+        .bind(conv.project_id).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
     // Transcript: the latest 24 messages, user/assistant text, tool names noted.
@@ -201,6 +203,8 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
         let v: Vec<String> = mem.iter().filter(|e| e.store == store).map(|e| format!("- {}", e.content)).collect();
         if v.is_empty() { "(empty)".into() } else { v.join("\n") }
     };
+    if !lessons.is_empty() {taint.push("prior model comparison lessons".into());}
+    let baseline_skills=skills_text.clone();
     let context = format!(
         "## Conversation\n\n{transcript}\n## Current memory\n\nUSER PROFILE (target 'user'):\n{}\n\nNOTES (target 'memory'):\n{}\n\n## Skill library\n{}\n\n## Relevant skills (full text)\n{}",
         mem_block("user"),
@@ -210,7 +214,7 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
     );
     let prompt = [
         ChatMessage::new("system", "You maintain a personal assistant's long-term memory and skill library. You are precise and conservative."),
-        ChatMessage::new("user", format!("{context}\n\n---\n\n{COMBINED_PROMPT}{OUTPUT_CONTRACT}")),
+        ChatMessage::new("user", format!("{context}\n\n---\n\nEarlier approved comparison lessons (reference only): {lessons:?}\n{COMBINED_PROMPT}{OUTPUT_CONTRACT}")),
     ];
 
     // ---- the engine call (learning priority, preemptible)
@@ -246,14 +250,38 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
             Err(e) => errors.push(format!("memory: {e:#}")),
         }
     }
-    for op in plan["skills"].as_array().into_iter().flatten() {
+    // One bounded comparison per review. No shell replay and no automatic promotion.
+    let mut experiment_ids=Vec::new();
+    for op in plan["skills"].as_array().into_iter().flatten().take(1) {
         if op["action"].as_str() == Some("delete") {
             errors.push("skills: delete is not allowed in a review".into());
             continue;
         }
+        let task=msgs.iter().rev().find(|m|m.role=="user").map(|m|clip(&m.content,6000)).unwrap_or_default();
+        let evidence=match super::contrast::probe(state,&model,&task,&baseline_skills,op).await {
+            Ok(evidence)=>evidence,
+            Err(error)=>{errors.push(format!("comparison: {error:#}"));continue;}
+        };
+        let experiment=Uuid::now_v7();
         let mut tx = db::tenant_tx(&state.db, owner).await?;
-        match tools::skill_ops(&mut tx, &mut rl, op).await {
+        // Settings and chat existence may change while the idle-only probes run.
+        let current=settings(&mut tx).await?;
+        if !current.review_enabled || !current.memory_enabled {break;}
+        store::get_conversation(&mut tx,conversation_id).await?;
+        sqlx::query("INSERT INTO learning_experiments(id,owner_id,conversation_id,project_id,evidence) VALUES($1,$2,$3,$4,$5)")
+            .bind(experiment).bind(owner).bind(conversation_id).bind(conv.project_id).bind(&evidence).execute(&mut *tx).await?;
+        tx.commit().await?;
+        experiment_ids.push(experiment);
+        if evidence["adopt"]!=true {continue;}
+        let mut tx=db::tenant_tx(&state.db,owner).await?;
+        let mut compared=rl.clone();
+        compared.require_approval=true;
+        compared.taint_reasons.push(format!("Text comparison {experiment}: {}",evidence["comparison"]["lesson"].as_str().unwrap_or("See comparison evidence")));
+        match tools::skill_ops(&mut tx, &mut compared, op).await {
             Ok(o) => {
+                if let Some(card)=o.cards.first() {
+                    sqlx::query("UPDATE learning_experiments SET card_id=$2 WHERE id=$1").bind(experiment).bind(card.id).execute(&mut *tx).await?;
+                }
                 tx.commit().await?;
                 cards.extend(o.cards);
             }
@@ -271,7 +299,7 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
     .bind(conversation_id)
     .bind(owner)
     .bind(last_seen)
-    .bind(json!({ "summary": plan["summary"], "cards": cards.len(), "errors": errors }))
+    .bind(json!({ "summary": plan["summary"], "cards": cards.len(), "experiments": experiment_ids, "errors": errors }))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

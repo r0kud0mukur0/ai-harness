@@ -41,6 +41,22 @@ export function cardNode(card, onChange) {
   }
 
   const actions = h('div', { class: 'learned-actions' });
+  if (reasons.some((reason) => reason.startsWith('Text comparison '))) {
+    actions.append(h('button', { class: 'btn small', type: 'button', text: 'Compare evidence', onclick: async () => {
+      try {
+        const { data } = await request('/v1/learning/experiments', { query: { card_id: card.id } });
+        const evidence = data?.[0]?.evidence;
+        if (!evidence) { toast('Comparison evidence is no longer available.'); return; }
+        const content = h('div', {},
+          h('p', { text: evidence.limit }),
+          h('p', { text: evidence.comparison?.lesson || '' }),
+          h('details', {}, h('summary', { text: 'Task' }), h('pre', { text: evidence.task })),
+          h('details', {}, h('summary', { text: 'Original guidance' }), h('pre', { text: evidence.baseline })),
+          h('details', {}, h('summary', { text: 'Proposed guidance' }), h('pre', { text: evidence.candidate })));
+        openModal({ title: 'Learning comparison', content });
+      } catch (error) { toast(error.message); }
+    } }));
+  }
   const act = async (what) => {
     actions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try {

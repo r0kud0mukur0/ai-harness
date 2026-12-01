@@ -88,6 +88,7 @@ pub async fn terminal_open(State(st): State<AppState>, u: AuthUser, Path(id): Pa
     let opened = async {
         let _lease = projects::execution::lease(&st.db, u.user.id, &ctx).await?;
         let h = sandbox(&st, &u).await?;
+        crate::provider_bridge::configure(&st,u.user.id,u.session_id,&h).await?;
         h.scoped_files(&ctx.workspace_root).map_err(anyhow::Error::from)?.list("").await.map_err(anyhow::Error::from)?;
         // A shell may change any account-owned file: invalidate inferred maps.
         let mut tx = db::tenant_tx(&st.db, u.user.id).await?;

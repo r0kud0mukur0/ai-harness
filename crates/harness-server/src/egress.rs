@@ -132,7 +132,13 @@ pub async fn start(
     });
     let listener = tokio::net::TcpListener::bind(listen).await.map_err(|e| anyhow::anyhow!("binding egress proxy {listen}: {e}"))?;
     tracing::info!(%listen, mode = settings.egress_mode.as_str(), "egress proxy listening");
-    tokio::spawn(Proxy::new(ProxyConfig::default(), policy.clone()).serve(listener));
+    let mut proxy=ProxyConfig::default();
+    if let (Ok(url),Ok(address))=(std::env::var("HARNESS_PROVIDER_BRIDGE_URL"),std::env::var("HARNESS_PROVIDER_BRIDGE_UPSTREAM")) {
+        let url=reqwest::Url::parse(&url)?;
+        anyhow::ensure!(url.scheme()=="https" && url.username().is_empty() && url.password().is_none(),"bridge origin must be HTTPS without credentials");
+        proxy.provider_bridge=Some((url.host_str().ok_or_else(||anyhow::anyhow!("bridge origin has no host"))?.to_owned(),address.parse()?));
+    }
+    tokio::spawn(Proxy::new(proxy, policy.clone()).serve(listener));
     tokio::spawn(write_log(db, log_rx, settings.egress_log_days));
     Ok(policy)
 }

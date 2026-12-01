@@ -413,6 +413,9 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
                 if offer_rag { a.extend(crate::rag::Rag::tool_definitions()); }
             }
             autonomy::tools::extend_definitions(&state, &spec, &mut d);
+            if spec.sandbox && spec.remote.is_none() && spec.autonomy.may_delegate() {
+                if let Some(defs)=d.as_array_mut() {defs.push(crate::provider_bridge::definition());}
+            }
             if state.cfg.tools_enabled {
                 if let Value::Array(defs) = &mut d { defs.push(tool_dispatch::definition()); }
             }

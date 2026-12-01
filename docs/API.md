@@ -1076,3 +1076,17 @@ harness-cli activity export --month 2026-11 --out harness-recap-2026-11.json
 Assignments are enforced during skill selection, listing, reading and editing, and MCP tool discovery, invocation and built-in reads. A selected-project assignment is unavailable in personal chats. Runtime checks use the conversation's current project, so reassignment takes effect for subsequent calls even in an existing run. Restricting a connector also cancels its active calls. Already supplied model context cannot be recalled; start a new chat when removing previously supplied sensitive context.
 
 Project goals: `harness-cli plan list --project PROJECT_ID` lists one project; without `--project` it lists personal goals. `plan create` and `plan update` accept `--project PROJECT_ID` (or `project_id` in JSON). `--clear project_id` moves an item to personal goals when its hierarchy permits it. `plan export` includes all scopes; deletion previews include descendant goals from the full export.
+
+
+### Provider delegation and comparison evidence
+
+- `delegate_agent` model/MCP tool: `{provider: "claude"|"codex"|"deepseek", prompt: string, mode?: "consult"|"work"}`.
+  Consultation returns text; work mode edits and tests the current owner-controlled VM project.
+  Input is capped at 48 KB (24 KB for a local coding worker); workers cannot delegate again.
+- `POST /v1/provider-bridge/completions`: `{prompt: string}` with a separate `hpb_` bearer capability;
+  returns `{text: string}`. Only local tool-free inference; the runtime worker executes its own commands.
+  Capabilities expire and inherit device-session revocation and user access checks. They cannot
+  authenticate to normal Harness APIs.
+- `GET /v1/learning/experiments?card_id=UUID`: normal account authentication; returns `{data: [...]}`
+  with comparison results for the current owner only (at most 50). Includes task, baseline,
+  candidate, model, observed lesson and card link. These are model judgments, not executed tests.

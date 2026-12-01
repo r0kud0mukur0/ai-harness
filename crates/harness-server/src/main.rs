@@ -54,6 +54,7 @@ mod store;
 mod tailscale;
 mod tls;
 mod tools;
+mod provider_bridge;
 mod tool_dispatch;
 #[cfg(test)]
 mod code_mode_tests;

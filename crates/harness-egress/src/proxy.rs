@@ -41,6 +41,9 @@ use crate::policy::PLACEHOLDER_OPEN;
 
 #[derive(Clone, Debug)]
 pub struct ProxyConfig {
+    /// Administrator-pinned HTTPS origin for the single local-model bridge route.
+    /// Never exposed as a CONNECT tunnel or a general private-network destination.
+    pub provider_bridge: Option<(String, SocketAddr)>,
     /// Simultaneous connections per client address.
     pub max_conns_per_client: usize,
     /// Close a tunnel after this long without traffic in either direction.
@@ -58,6 +61,7 @@ pub struct ProxyConfig {
 impl Default for ProxyConfig {
     fn default() -> Self {
         Self {
+            provider_bridge: None,
             max_conns_per_client: 64,
             idle_timeout: Duration::from_secs(300),
             max_lifetime: Duration::from_secs(4 * 3600),
@@ -235,6 +239,40 @@ impl<P: PolicySource> Proxy<P> {
         }
         let host = normalize_host(url.host_str().ok_or_else(|| Refusal::bad("URL has no host"))?);
         entry.host = host.clone();
+
+        if host == "harness-provider.internal" {
+            if !policy.port_allowed(80) {return Err(Refusal::denied("bridge port is disabled"));}
+            policy.decide_host(&host).map_err(Refusal::denied)?;
+            let (origin, address)=self.cfg.provider_bridge.as_ref().ok_or_else(||Refusal::denied("local model bridge is not configured"))?;
+            if method!="POST" || url.path()!="/v1/provider-bridge/completions" || url.query().is_some() || url.port().is_some() {
+                return Err(Refusal::denied("only the local model completion route is available"));
+            }
+            let values=|name:&str|req.headers.iter().filter(|h|h.name.eq_ignore_ascii_case(name)).map(|h|h.value).collect::<Vec<_>>();
+            let lengths=values("content-length");
+            let auth=values("authorization");
+            if lengths.len()!=1 || auth.len()!=1 || !auth[0].starts_with(b"Bearer hpb_") || !values("transfer-encoding").is_empty() {
+                return Err(Refusal::bad("bridge requires one capability and a fixed content length"));
+            }
+            let length=std::str::from_utf8(lengths[0]).ok().and_then(|v|v.parse::<usize>().ok()).filter(|n|*n>0 && *n<=384*1024).ok_or_else(||Refusal::bad("bridge body exceeds its limit"))?;
+            if rest.len()>length {return Err(Refusal::bad("pipelining is not allowed on the bridge"));}
+            let mut body=rest.to_vec();
+            let received=body.len();body.resize(length,0);
+            tokio::time::timeout(self.cfg.head_timeout,sock.read_exact(&mut body[received..])).await
+                .map_err(|_|Refusal::bad("bridge body timeout"))?.map_err(|_|Refusal::bad("incomplete bridge body"))?;
+            let tcp=self.connect(vec![*address]).await?;
+            let name=ServerName::try_from(origin.clone()).map_err(|_|Refusal::bad("invalid bridge TLS name"))?;
+            let connector=tokio_rustls::TlsConnector::from(self.tls.clone());
+            let mut upstream=tokio::time::timeout(self.cfg.connect_timeout,connector.connect(name,tcp)).await
+                .map_err(|_|Refusal::upstream("bridge TLS timeout"))?.map_err(|_|Refusal::upstream("bridge TLS verification failed"))?;
+            let mut request=format!("POST /v1/provider-bridge/completions HTTP/1.1\r\nHost: {origin}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\nAuthorization: ").into_bytes();
+            request.extend_from_slice(auth[0]);request.extend_from_slice(b"\r\n\r\n");request.extend_from_slice(&body);
+            upstream.write_all(&request).await.map_err(|_|Refusal::upstream("bridge write failed"))?;
+            entry.port=address.port();entry.bytes_up=request.len() as u64;
+            // Never forward subsequent client bytes: this is one fixed request, not a tunnel.
+            entry.bytes_down=tokio::time::timeout(Duration::from_secs(240),tokio::io::copy(&mut upstream.take(256*1024),sock)).await
+                .map_err(|_|Refusal::upstream("bridge response timeout"))?.map_err(|_|Refusal::upstream("bridge response failed"))?;
+            return Ok(());
+        }
 
         // Rebuild the head: hop-by-hop headers out, placeholders filled, one request per connection.
         let mut out_headers = Vec::new();

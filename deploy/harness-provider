@@ -21,6 +21,9 @@ if [ "$action" = login ]; then
   if [ "$provider" = codex ]; then command='codex login --device-auth'; else command='claude auth login'; fi
 else
   command="$provider"
+  if [ -f "$HOME/.local/lib/harness/delegate.py" ]; then
+    command="python3 \"\$HOME/.local/lib/harness/delegate.py\" open-$provider"
+  fi
 fi
 # A dedicated socket isolates these sessions from unrelated tmux use. Leaving the
 # Harness panel detaches only; neither provider is signed in on the user's behalf.

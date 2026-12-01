@@ -129,6 +129,12 @@ impl Dispatch {
         let remote = self.spec.remote.as_ref().filter(|_| agent::is_agent_tool(name));
         let result = if name == "code_mode" {
             self.code_mode(call, cancel.clone()).await
+        } else if name == "delegate_agent" {
+            let _lease=if call.arguments["mode"]=="work" {
+                let project=project.context("Work delegation requires a project")?;
+                Some(project.begin(self.spec.owner,"run_shell",&call.arguments).await?)
+            } else {None};
+            crate::provider_bridge::delegate(&self.state,&self.spec,&call.arguments).await
         } else if name=="project_map" {
             let ctx=self.spec.project.as_ref().context("project_map is unavailable outside a project")?;
             let value=crate::projects::tool(&self.state.db,self.spec.owner,ctx,self.spec.assistant_message_id,self.spec.run_id,&call.arguments).await?;

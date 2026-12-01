@@ -17,6 +17,7 @@
 //! Prompts and rules ported from Hermes Agent (MIT, Copyright (c) 2025 Nous Research).
 
 pub mod changes;
+pub mod contrast;
 pub mod curator;
 pub mod hermes;
 pub mod memory;
