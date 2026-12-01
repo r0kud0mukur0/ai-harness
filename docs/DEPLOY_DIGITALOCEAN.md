@@ -67,6 +67,8 @@ Edit `.env`:
 - Replace both `change-me` database passwords with long random values (`openssl rand -hex 24`).
 - `ENGINE_BASE_URL` and `ENGINE_API_KEY`: your model provider's OpenAI-compatible address (ending in `/v1`) and key.
 - `HARNESS_DEFAULT_MODEL`: the model to use, as listed by the provider.
+
+  **Free option.** OpenRouter's free models cost nothing and are enough for an App Review demo. Create a key at openrouter.ai, then set `ENGINE_BASE_URL=https://openrouter.ai/api/v1`, `ENGINE_API_KEY` to the key, and `HARNESS_DEFAULT_MODEL` to a free model that supports tools, for example `nvidia/nemotron-3-ultra-550b-a55b:free`. Free models allow about 50 requests a day (more once the account has bought credit), share capacity with other users and can be slow or busy. Keyless services don't work: every message carries the assistant's instructions and tool list, about 20,000 characters, which is more than they accept.
 - Add these lines:
 
   ```sh
