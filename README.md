@@ -27,8 +27,8 @@ Burrow is a self-hosted, multi-user AI chat and agent platform written in Rust. 
 1. Clone the repository and enter its deployment directory:
 
    ```sh
-   git clone https://github.com/your-org/ai-harness.git
-   cd ai-harness/deploy
+   git clone https://github.com/r0kud0mukur0/burrow.git
+   cd burrow/deploy
    ```
 
 2. Copy `.env.example` to `.env`, then fill in the database passwords and engine settings:
@@ -53,9 +53,17 @@ Burrow is a self-hosted, multi-user AI chat and agent platform written in Rust. 
 
 ## Documentation
 
-- [Self-hosting and configuration](docs/SELF_HOSTING.md)
-- [Connecting the web, CLI, and iOS clients](docs/CONNECTING.md)
+- [User guide](docs/USER_GUIDE.md): using Burrow day to day on the web, iPhone and CLI.
+- [Self-hosting and configuration](docs/SELF_HOSTING.md): Docker Compose install, engines, configuration reference, backups.
+- [Deploying on Proxmox VE](docs/DEPLOY_PROXMOX.md): a step-by-step home-server install in a VM, with optional sandboxes.
+- [Deploying on DigitalOcean](docs/DEPLOY_DIGITALOCEAN.md): a cloud Droplet for a personal server or a public demo.
+- [Reaching Burrow from outside your network](docs/REMOTE_ACCESS.md): Cloudflare Tunnel and Access, Tailscale, public HTTPS.
+- [Connecting the web, CLI and iOS clients](docs/CONNECTING.md)
+- [Projects, goals and provider terminals](docs/PROJECTS.md)
+- [Project sharing](docs/PROJECT_SHARING.md)
+- [Chat workspace: files, changes, terminal and browser](docs/CHAT-WORKSPACE.md)
 - [HTTP API](docs/API.md)
+- [iOS app privacy policy](docs/PRIVACY.md)
 
 ## Repository layout
 
@@ -76,7 +84,7 @@ Use Rust stable. The server needs Postgres 15 or newer with the `pgvector` and `
 cargo build --release -p harness-server -p harness-cli
 ```
 
-The binaries are `target/release/harness` and `target/release/harness-cli`.
+The binaries are `target/release/harness` (the server) and `target/release/burrow` (the CLI; `burrow.exe` on Windows).
 
 ## Status
 

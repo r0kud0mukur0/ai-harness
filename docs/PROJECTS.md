@@ -11,9 +11,9 @@ The Terminal panel can launch official Claude Code and Codex installations in pe
 CLI examples:
 
 ```sh
-burrow projects members PROJECT_ID
-burrow projects share PROJECT_ID colleague@example.com --all
-burrow projects share PROJECT_ID colleague@example.com --chat CONVERSATION_ID
+burrow project members PROJECT_ID
+burrow project share PROJECT_ID colleague@example.com --all
+burrow project share PROJECT_ID colleague@example.com --chat CONVERSATION_ID
 burrow plan list --project PROJECT_ID
 burrow plan create --title "Ship the next feature" --project PROJECT_ID
 burrow chat-mode CONVERSATION_ID --mode plan

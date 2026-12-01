@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 
 MAX_PROMPT = 48000
+MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 PROVIDERS = ("claude", "codex", "deepseek")
 
 
@@ -27,20 +28,27 @@ def validate(provider, prompt):
         raise ValueError("A delegated worker cannot delegate again.")
 
 
-def command(provider, mode="consult"):
+def check_model(model):
+    if model is not None and (not 0 < len(model) <= 64 or not set(model) <= MODEL_CHARS or model.startswith("-")):
+        raise ValueError("Invalid model name.")
+    return model
+
+
+def command(provider, mode="consult", model=None):
     root = Path.home() / ".local/harness-clis/node_modules/.bin"
     if provider == "claude":
         # Safe mode retains official subscription auth, unlike --bare.
         return [str(root / "claude"), "--safe-mode", "-p", "--output-format", "json",
                 "--tools", "Read,Glob,Grep,Edit,Write,Bash" if mode=="work" else "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                 "--max-turns", "12" if mode=="work" else "1", "--permission-mode", "acceptEdits",
-                "--allowedTools", "Read,Glob,Grep,Edit,Write,Bash" if mode=="work" else ""]
+                "--allowedTools", "Read,Glob,Grep,Edit,Write,Bash" if mode=="work" else ""] + (["--model", model] if model else [])
     options=[str(root / "codex"), "exec", "--ignore-user-config", "--ignore-rules",
              "--sandbox", "workspace-write" if mode=="work" else "read-only",
              "--disable", "multi_agent", "--disable", "multi_agent_v2", "-c", 'web_search="disabled"',
              "-c", 'shell_environment_policy.set.HARNESS_DELEGATION_CHILD="1"',
              "--ephemeral", "--skip-git-repo-check", "--json"]
     if mode=="consult":options.extend(["--disable","shell_tool","--disable","unified_exec"])
+    if model:options.extend(["-m",model])
     return options+["-"]
 
 
@@ -142,8 +150,9 @@ def deepseek_work(prompt, cwd):
         return json.dumps({"status":"incomplete","error":str(error),"steps":steps,"note":"Already applied file changes remain; inspect before retrying."})
 
 
-def ask(provider, prompt, mode="consult"):
+def ask(provider, prompt, mode="consult", model=None):
     validate(provider,prompt)
+    check_model(model)
     if mode not in ("consult","work"):raise ValueError("Choose consult or work mode.")
     root=workspace() if mode=="work" else None
     home=Path.home()/".local/state/harness"
@@ -155,7 +164,7 @@ def ask(provider, prompt, mode="consult"):
         instruction=("You are a coding worker. Edit only this project and run relevant tests. Do not delegate, publish, push, access credentials or change infrastructure. Report changes and actual tests; mention any failures.\n\n" if mode=="work" else
                      "You are a consultant. Return an answer or code proposal as text. Do not modify files, delegate, publish or run actions.\n\n")+prompt
         with tempfile.TemporaryDirectory(prefix="harness-consult-") as temporary:
-            code,out,err=execute(command(provider,mode),instruction,root or temporary,600 if mode=="work" else 240)
+            code,out,err=execute(command(provider,mode,model),instruction,root or temporary,600 if mode=="work" else 240)
             if code:
                 raise RuntimeError(provider+" request failed. Check harness-provider "+provider+" status and usage limits. Any edits already applied remain.")
             return parse_result(provider,out)
@@ -189,6 +198,7 @@ def main():
     parser.add_argument("provider", choices=(*PROVIDERS, "mcp", "open-claude", "open-codex"))
     parser.add_argument("prompt", nargs="?")
     parser.add_argument("--mode",choices=["consult","work"],default="consult")
+    parser.add_argument("--model")
     args = parser.parse_args()
     if args.provider.startswith("open-"):
         provider=args.provider.removeprefix("open-")
@@ -201,7 +211,7 @@ def main():
             options=["-c",'mcp_servers.harness-delegation.command="python3"',"-c","mcp_servers.harness-delegation.args="+json.dumps([script,"mcp"]),"-c","mcp_servers.harness-delegation.tool_timeout_sec=650"]
         os.execv(binary,[binary,*options])
     if args.provider != "mcp":
-        print(ask(args.provider, args.prompt or sys.stdin.read(MAX_PROMPT + 1),args.mode))
+        print(ask(args.provider, args.prompt or sys.stdin.read(MAX_PROMPT + 1),args.mode,args.model))
         return
     for line in sys.stdin:
         message = json.loads(line)

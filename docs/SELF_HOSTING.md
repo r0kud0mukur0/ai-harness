@@ -16,8 +16,8 @@ Run these commands from the repository's `deploy/` directory.
 1. Clone the repository and enter `deploy/`:
 
    ```sh
-   git clone https://github.com/your-org/ai-harness.git
-   cd ai-harness/deploy
+   git clone https://github.com/r0kud0mukur0/burrow.git
+   cd burrow/deploy
    ```
 
 2. Create the environment file and restrict its permissions:
@@ -51,9 +51,9 @@ Set `ENGINE_BASE_URL` to the engine's OpenAI-compatible base URL, including `/v1
 | Engine | Example `ENGINE_BASE_URL` | Authentication |
 |---|---|---|
 | Ollama on the Docker host | `http://host.docker.internal:11434/v1` | Usually empty |
-| Ollama on another LAN host | `http://192.168.1.50:11434/v1` | Usually empty |
-| llama.cpp server | `http://192.168.1.50:8080/v1` | Depends on server settings |
-| vLLM | `http://192.168.1.50:8000/v1` | Set `ENGINE_API_KEY` if started with an API key |
+| Ollama on another LAN host | `http://10.0.0.30:11434/v1` | Usually empty |
+| llama.cpp server | `http://10.0.0.30:8080/v1` | Depends on server settings |
+| vLLM | `http://10.0.0.30:8000/v1` | Set `ENGINE_API_KEY` if started with an API key |
 | LM Studio on the Docker host | `http://host.docker.internal:1234/v1` | Usually empty |
 | Hosted API | `https://api.example.com/v1` | Set `ENGINE_API_KEY` |
 
@@ -62,7 +62,7 @@ Make sure the engine listens on an interface reachable from Docker. Do not expos
 List the available model IDs with the engine:
 
 ```sh
-curl http://192.168.1.50:11434/v1/models
+curl http://10.0.0.30:11434/v1/models
 ```
 
 For an engine that requires a bearer key:
@@ -97,7 +97,7 @@ HARNESS_ADMIN_PASSWORD=change-me docker compose exec -e HARNESS_ADMIN_PASSWORD h
 
 Replace `change-me` with a strong password. Avoid leaving passwords in shell history on shared systems.
 
-Admins add users directly in the web admin UI; that is the primary path. Invite codes remain available for self-registration. An admin can print a one-time invite code:
+Admins add users directly in the web app under **Settings → Users → Add user**, or with `burrow admin user add`; that is the primary path. Invite codes remain available for self-registration. An admin can print a one-time invite code:
 
 ```sh
 docker compose exec harness harness invite --role user --email you@example.com --days 7
@@ -117,7 +117,7 @@ See [Connecting clients](CONNECTING.md) for client setup.
 
 ## Configuration reference
 
-The Docker image sets `HARNESS_BIND=0.0.0.0:3100`, `ENGINE_KEY_FILE=/run/secrets/engine_key`, and `HARNESS_WEB_DIR=/app/web`. The table also gives the defaults used by the server binary outside that image. Add variables that are not already in `deploy/compose.yml` under `services.harness.environment`.
+The Docker image sets `HARNESS_BIND=0.0.0.0:3100`, `ENGINE_KEY_FILE=/run/secrets/engine_key`, and `HARNESS_WEB_DIR=/app/web`. Every `HARNESS_*` variable can also be written as `BURROW_*` (for example `BURROW_DEFAULT_MODEL`); when both are set, the `HARNESS_*` value wins. The table also gives the defaults used by the server binary outside that image. Add variables that are not already in `deploy/compose.yml` under `services.harness.environment`.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -136,6 +136,11 @@ The Docker image sets `HARNESS_BIND=0.0.0.0:3100`, `ENGINE_KEY_FILE=/run/secrets
 | `HARNESS_CONTROL_LISTEN` | Unset | Overrides the sandbox control endpoint listen address from `provisioner.toml`, for example `0.0.0.0:7443`. |
 | `HARNESS_SANDBOX_USERS` | `admins` | Which users receive sandboxes: `admins`, `all`, or `none`. |
 | `HARNESS_WEB_DIR` | Unset; `/app/web` in the image | Directory containing the static web UI. Unset serves the API only. |
+| `HARNESS_PUBLIC_URL` | Unset | The server's public address, such as `https://burrow.example.com`. Integration (connector) sign-in returns to this address; without it, the server falls back to `https://` plus `HARNESS_LAN_DOMAIN`. |
+| `HARNESS_SECRETS_KEY_FILE` | Unset | File holding the 32-byte key that encrypts saved secrets (API keys and integration sign-ins). Created with mode 600 on first start if missing. Unset turns secrets off, so integrations that need a sign-in or API key can't be added. Back this file up. |
+| `HARNESS_DATA_DIR` | `data` (relative to the working directory, `/data/data` in the image) | Uploaded files and the downloaded embedding model (about 470 MB). |
+| `HARNESS_MAX_UPLOAD_MB` | `25` | Largest file a user can upload, in MB. |
+| `HARNESS_RAG` | On | Set to `0` to turn off files, knowledge bases and retrieval. |
 | `CF_ACCESS_TEAM_DOMAIN` | Unset | Cloudflare Access team URL, such as `https://your-team.cloudflareaccess.com`. Set together with `CF_ACCESS_AUD`. |
 | `CF_ACCESS_AUD` | Unset | Application Audience tag for the Burrow Access application. Set together with `CF_ACCESS_TEAM_DOMAIN`. |
 | `HARNESS_TAILSCALE` | Unset | Set to `1` to require requests to arrive through `tailscale serve` on loopback with a `Tailscale-User-Login` header. `/healthz` and `/v1/info` stay exempt. |
@@ -151,120 +156,33 @@ The Docker image sets `HARNESS_BIND=0.0.0.0:3100`, `ENGINE_KEY_FILE=/run/secrets
 
 ## Exposing it safely
 
-The default port mapping is `127.0.0.1:3100:3100`. It accepts connections from the Docker host only. Keep this mapping for a tunnel or reverse proxy running on that host. Do not publish the plain HTTP port directly to the internet.
+The default port mapping is `127.0.0.1:3100:3100`. It accepts connections from the Docker host only. Do not publish the plain HTTP port directly to the internet.
 
-### Option A: Cloudflare Tunnel and Cloudflare Access
+[Reaching Burrow from outside your network](REMOTE_ACCESS.md) has step-by-step instructions and verification checks for each way to expose the server:
 
-This option puts an identity-aware gate in front of Burrow and verifies its JWT at the origin.
+- **Cloudflare Tunnel and Cloudflare Access:** no open ports; Cloudflare checks identity and Burrow verifies the Access JWT (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`). The iOS app and CLI use a service token.
+- **Tailscale:** the `compose.tailscale.yml` sidecar serves HTTPS on the machine's `.ts.net` name; Burrow accepts only requests that come through `tailscale serve` (`HARNESS_TAILSCALE=1`).
+- **Public HTTPS with Caddy:** for servers that are meant to be public, such as a demo.
+- **LAN-only HTTPS listener:** the built-in listener (`HARNESS_LAN_BIND`) with a Let's Encrypt certificate for clients on your home network.
 
-1. Create a Cloudflare Tunnel on the Docker host. Add the public hostname `ai.example.com` and use `http://127.0.0.1:3100` as its service. Do not publish the hostname before the Access application protects it.
-2. In Zero Trust, go to **Access → Applications → Add an application → Self-hosted**. Create the Burrow application for `ai.example.com`.
-3. Add an **Allow** policy that includes the email addresses allowed to use a browser. Copy the application's **Application Audience (AUD) Tag**.
-4. Create a service token for the CLI and iOS as described in [Connecting clients](CONNECTING.md#creating-a-cloudflare-access-service-token). Add a **Service Auth** policy for that token to the same application.
-5. Set these values in `deploy/.env`, replacing the example team domain and AUD value:
+## Persistent data and secrets
 
-   ```dotenv
-   CF_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
-   CF_ACCESS_AUD=change-me
-   HARNESS_ALLOW_NO_ACCESS=0
-   ```
+The supplied `compose.yml` keeps the database in the `pgdata` volume and certificates in the `harness-tls` volume. Uploaded files, the embedding model and the secrets key live under `/data` in the Burrow container, which is not a volume by default and is lost when the container is recreated. Add a `deploy/compose.override.yml` to keep them and to turn on saved secrets:
 
-6. Recreate the server:
+```yaml
+services:
+  harness:
+    environment:
+      HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
+      HARNESS_SECRETS_KEY_FILE: /data/secrets.key
+    volumes:
+      - harness-data:/data
 
-   ```sh
-   docker compose up -d harness
-   ```
-
-Cloudflare checks browser identity or the service token and forwards an Access JWT. Burrow verifies that JWT's signature, issuer, and audience on every request except `/healthz`. The browser still needs a Burrow account, and CLI/iOS clients still need their own email and password sign-in.
-
-### Option B: a TLS reverse proxy on a trusted network
-
-Caddy can terminate TLS on the same Docker host. Put this in its Caddyfile, replacing the hostname:
-
-```caddyfile
-ai.example.com {
-    reverse_proxy 127.0.0.1:3100
-}
+volumes:
+  harness-data:
 ```
 
-Reload Caddy after saving the file:
-
-```sh
-caddy reload
-```
-
-Point the DNS name at the host and allow Caddy's required HTTP/HTTPS traffic through the firewall. Use this option on a trusted network. TLS protects traffic in transit, but this setup does not add Cloudflare Access or another identity-aware gate. Burrow account sign-in still applies.
-
-### Option C: split DNS and the built-in LAN HTTPS listener
-
-The optional listener serves HTTPS directly to private-network clients. It obtains and renews a Let's Encrypt certificate with a Cloudflare DNS-01 challenge. It does not sit behind Cloudflare Access.
-
-1. Put `ai.example.com` in a Cloudflare DNS zone. Configure the router or local DNS server to resolve that name to the Docker host's LAN address, such as `192.168.1.50`. External clients can continue to reach the same name through a tunnel.
-2. Create a Cloudflare API token limited to **Zone:DNS:Edit** for only the relevant zone. Save the token as the sole contents of `deploy/cloudflare_dns_token`, then protect the file:
-
-   ```sh
-   chmod 600 cloudflare_dns_token
-   ```
-
-3. In `deploy/compose.yml`, uncomment all six optional LAN environment lines, the `cloudflare_dns_token` secret entries, and the LAN port mapping. The `harness-tls` volume is already defined. Use the Docker host's actual address in that mapping:
-
-   ```yaml
-   - "192.168.1.50:443:8443"
-   ```
-
-4. Set the LAN values in `deploy/.env`:
-
-   ```dotenv
-   HARNESS_LAN_BIND=0.0.0.0:8443
-   HARNESS_LAN_DOMAIN=ai.example.com
-   HARNESS_LAN_NETS=192.168.1.0/24
-   HARNESS_TLS_DIR=/data/tls
-   HARNESS_ACME_AGREE_TOS=1
-   CLOUDFLARE_DNS_TOKEN_FILE=/run/secrets/cloudflare_dns_token
-   ```
-
-   Setting `HARNESS_ACME_AGREE_TOS=1` accepts the Let's Encrypt Subscriber Agreement. For initial testing, you can add `HARNESS_ACME_STAGING: "1"` to the Burrow environment to avoid production rate limits. Remove it to obtain a publicly trusted certificate.
-
-5. Recreate the server and open `https://ai.example.com` from the LAN:
-
-   ```sh
-   docker compose up -d harness
-   ```
-
-`HARNESS_LAN_NETS` restricts this listener by the client's source address. The default allows private IPv4, unique-local IPv6, and link-local IPv6 ranges. Narrow it to your actual LAN networks. It is not a replacement for account sign-in. Keep the main tunnel-facing listener protected by Access.
-
-The certificate and ACME account live in `HARNESS_TLS_DIR`. The server checks for renewal every 12 hours, renews when fewer than 30 days remain, and reloads the certificate without replacing the listener.
-
-### Option D: Tailscale
-
-This option keeps the server off the public internet. `tailscale serve` terminates HTTPS on the machine's MagicDNS name and proxies to the harness on loopback. The server accepts those requests only when they carry the identity header that `tailscale serve` adds.
-
-1. In the Tailscale admin console, enable **MagicDNS** and **HTTPS Certificates** for the tailnet (**DNS** page). Create an auth key under **Settings → Keys**.
-2. Put the key and optional settings in `deploy/.env`:
-
-   ```dotenv
-   TS_AUTHKEY=tskey-auth-change-me
-   TS_HOSTNAME=ai-harness
-   HARNESS_TAILSCALE=1
-   # Optional: comma-separated tailnet logins allowed to use the server.
-   HARNESS_TAILSCALE_USERS=you@example.com
-   ```
-
-3. Start the base stack and the Tailscale override:
-
-   ```sh
-   docker compose -f compose.yml -f compose.tailscale.yml up -d
-   ```
-
-   The override runs a `tailscale` sidecar and binds Burrow to `127.0.0.1:3100` in the same network namespace. It removes the base stack's published port and serves HTTPS 443 using `deploy/tailscale-serve.json`. The sidecar uses userspace networking and needs no TUN device or extra Linux capabilities.
-
-   After editing `tailscale-serve.json`, recreate the sidecar and Burrow with `docker compose -f compose.yml -f compose.tailscale.yml up -d --force-recreate tailscale harness`; the single-file mount does not support automatic config reload.
-
-4. Open `https://ai-harness.<tailnet>.ts.net` from a device signed in to the same tailnet. No Cloudflare Access service token is needed.
-
-Use a tailnet ACL to limit which devices can reach the `ai-harness` machine. The optional `HARNESS_TAILSCALE_USERS` allowlist limits which tailnet logins the server accepts. Connect from user-authenticated devices: Tailscale Serve does not add user identity headers for tagged clients, so this gate refuses them. Burrow account sign-in still applies.
-
-Without Docker, on a host running the server on `127.0.0.1:3100`, run `tailscale serve --bg http://127.0.0.1:3100` and set `HARNESS_TAILSCALE=1` in the server environment. Keep the server bound to loopback (the default); local processes are part of this proxy's trust boundary.
+Set `HARNESS_PUBLIC_URL` in `.env` to the address people use, such as `https://burrow.example.com`. Docker Compose loads `compose.override.yml` automatically when you run `docker compose` without `-f`. When you name files with `-f` (Tailscale, Caddy, Cloudflare), add `-f compose.override.yml` as well.
 
 ## Web search
 
@@ -307,7 +225,14 @@ docker compose cp postgres:/tmp/harness.pgdump ./harness.pgdump
 docker compose exec -T postgres rm /tmp/harness.pgdump
 ```
 
-The dump contains accounts, sessions, conversations, messages, and invites. Protect it like other user data. Back up any separately configured TLS or sandbox state as well.
+The dump contains accounts, sessions, conversations, messages, memories, automations and invites. Protect it like other user data. Also back up the secrets key (`/data/secrets.key` with the override above); saved API keys and integration sign-ins can't be decrypted without it. Uploaded files are in the same `/data` volume. Back up any separately configured TLS or sandbox state as well.
+
+To copy the secrets key out of the container:
+
+```sh
+docker compose cp harness:/data/secrets.key ./secrets.key.backup
+chmod 600 secrets.key.backup
+```
 
 To restore into the existing initialized database, first stop Burrow. This replaces the current database contents:
 

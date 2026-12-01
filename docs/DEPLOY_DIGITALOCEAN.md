@@ -1,13 +1,18 @@
-# Running a public demo server on DigitalOcean
+# Deploying Burrow on DigitalOcean
 
-This guide sets up Burrow on one DigitalOcean Droplet with HTTPS, for example as the demo server that App Review uses. Every step is recorded here so anyone can repeat it.
+This guide sets up Burrow on one DigitalOcean Droplet with HTTPS. It covers two uses:
+
+- **A personal or family server** in the cloud: follow steps 1 to 6, then [Running it as your own private server](#running-it-as-your-own-private-server).
+- **A public demo server**, for example the one App Review uses: follow every step, including the demo account and App Store Connect notes.
+
+Every step is recorded here so anyone can repeat it.
 
 **What you end up with**
 
 - One Ubuntu Droplet running Postgres, Burrow and Caddy in Docker.
 - HTTPS at your own hostname, with a Let's Encrypt certificate that Caddy renews.
 - A firewall that only opens SSH, HTTP and HTTPS.
-- An admin account for you and a demo account for reviewers.
+- An admin account for you, and either the people you invite or a demo account for reviewers.
 
 **Cost.** The smallest size that builds the server comfortably is the Basic Droplet with 2 GB RAM (about US$12 a month at the time of writing). Check DigitalOcean's pricing page before you create it. The 1 GB Droplet (about US$6 a month) runs the server fine but is too small to compile it: build the image on another machine and copy it over, as in [Smaller Droplet: build elsewhere](#smaller-droplet-build-elsewhere). The AI model is billed separately by whichever provider you choose in step 4.
 
@@ -27,16 +32,16 @@ In the DigitalOcean control panel: **Create › Droplets**.
 2. Image: **Ubuntu 24.04 (LTS) x64**.
 3. Size: **Basic, Regular, 2 GB / 1 CPU**.
 4. Authentication: **SSH key** (not a password).
-5. Advanced options › **Add initialization scripts (free)**: paste the contents of [`deploy/digitalocean/cloud-init.yaml`](../deploy/digitalocean/cloud-init.yaml). Change the `git clone` URL if you use a fork.
-6. Hostname: for example `ai-harness-demo`. Create it.
+5. Advanced options › **Add initialization scripts (free)**: paste the contents of [`deploy/digitalocean/cloud-init.yaml`](../deploy/digitalocean/cloud-init.yaml). It clones `https://github.com/r0kud0mukur0/burrow.git`; change that URL if you use a fork. Keep the target folder `/opt/ai-harness`; the rest of this guide uses it.
+6. Hostname: for example `burrow`. Create it.
 
-With the `doctl` command line tool instead:
+With the `doctl` command line tool instead, save a copy of `cloud-init.yaml` with the corrected clone URL, then run:
 
 ```sh
-doctl compute droplet create ai-harness-demo \
+doctl compute droplet create burrow \
   --region fra1 --image ubuntu-24-04-x64 --size s-1vcpu-2gb \
   --ssh-keys <your-key-fingerprint> \
-  --user-data-file deploy/digitalocean/cloud-init.yaml --wait
+  --user-data-file cloud-init.yaml --wait
 ```
 
 First boot takes a few minutes. When it's done, `/opt/ai-harness` exists on the Droplet.
@@ -77,6 +82,8 @@ Edit `.env`:
   # Optional: Sign in with Apple for the iOS app.
   HARNESS_APPLE_AUDIENCES=com.example.harness
   ```
+
+  `DEMO_DOMAIN` is the hostname Caddy serves; despite the name, use it for a personal server too.
 
 Leave the Cloudflare Access values empty. Caddy provides HTTPS and every request still needs a Burrow account.
 
@@ -121,7 +128,9 @@ Create your admin account:
 docker compose exec harness harness create-admin --email you@example.com
 ```
 
-Create the reviewer's account. Sign in to the web app as admin, open **Admin › Users › Add user**, and create `demo@example.com`. Choose **Type one** for the password and untick **Must change password at next sign-in**: reviewers can't complete that step.
+For a personal server, add the people who use it as described in [Running it as your own private server](#running-it-as-your-own-private-server) and skip to step 8.
+
+For a demo server, create the reviewer's account. Sign in to the web app as admin, open **Settings › Users › Add user**, and create `demo@example.com`. Choose **Type one** for the password and untick **Must change password at next sign-in**: reviewers can't complete that step.
 
 Or from the command line, with an invite code:
 
@@ -139,7 +148,7 @@ Then sign in as the demo user and add sample content so every screen has somethi
 - a few memories,
 - one integration that needs no personal account.
 
-## 7. App Store Connect
+## 7. App Store Connect (demo servers only)
 
 In App Store Connect › your app › **App Review Information**:
 
@@ -154,7 +163,7 @@ Keep the Droplet running until the review is finished.
 
   ```sh
   cd /opt/ai-harness && git pull
-  cd deploy && docker compose up -d --build
+  cd deploy && docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d --build
   ```
 
 - **Backups:** turn on DigitalOcean's weekly Droplet backups, or dump the database:
@@ -163,8 +172,64 @@ Keep the Droplet running until the review is finished.
   docker compose exec -T postgres pg_dump -U postgres -d harness -Fc > harness-$(date +%F).dump
   ```
 
-- **Logs:** `docker compose logs --tail=200 harness caddy`.
+- **Logs:** `docker compose -f compose.yml -f digitalocean/compose.demo.yml logs --tail=200 harness caddy`.
+
+## Running it as your own private server
+
+The steps above give you a working HTTPS server. For a server you and other people use every day, also do the following.
+
+### Keep files and secrets across upgrades
+
+The demo setup keeps the database, but not uploaded files, the embedding model or the key that encrypts saved API keys and integration sign-ins. Create `/opt/ai-harness/deploy/compose.override.yml`:
+
+```yaml
+services:
+  harness:
+    environment:
+      HARNESS_SECRETS_KEY_FILE: /data/secrets.key
+    volumes:
+      - harness-data:/data
+
+volumes:
+  harness-data:
+```
+
+Include it in every command from now on. The easiest way is one line in `.env`, which Compose reads automatically:
+
+```dotenv
+COMPOSE_FILE=compose.yml:digitalocean/compose.demo.yml:compose.override.yml
+```
+
+Then apply it with `docker compose up -d`. With `COMPOSE_FILE` set, plain `docker compose ps`, `logs` and `exec` use all three files.
+
+### Add the people who use it
+
+Sign in as admin and use **Settings › Users › Add user** for each person, or **Settings › Invite someone** to create an invite code they enter under **Have an invite code?** on the sign-in page. From your own computer, `burrow admin user add ann@example.com --name Ann` does the same. Keep **Must change password at next sign-in** ticked for real accounts.
+
+### Decide how private it should be
+
+With Caddy, anyone on the internet can reach the sign-in page; only Burrow accounts protect it. For a private server, consider one of these instead, described in [Reaching Burrow from outside your network](REMOTE_ACCESS.md):
+
+- **Tailscale:** only your devices can reach the server. Use `compose.tailscale.yml` instead of `digitalocean/compose.demo.yml`, then close the web ports: `ufw delete allow 80/tcp`, `ufw delete allow 443/tcp` and `ufw delete allow 443/udp`.
+- **Cloudflare Tunnel and Access:** people sign in with Cloudflare before they reach Burrow. Close the web ports the same way; the tunnel connects outwards.
+
+If you switch away from Caddy, add `HARNESS_PUBLIC_URL: https://your-new-address` to the override's `environment` (Caddy's overlay set it for you), and update `COMPOSE_FILE`.
+
+### Choose the model deliberately
+
+Free hosted models are rate-limited and shared. For daily use, put credit on your provider account and pick a model with tool support and a context window of at least 32k tokens, or point `ENGINE_BASE_URL` at your own engine over a private network such as Tailscale. Don't expose an unauthenticated engine to the internet.
+
+### Back up the secrets key with the database
+
+```sh
+cd /opt/ai-harness/deploy
+docker compose exec -T postgres pg_dump -U postgres -d harness -Fc > harness-$(date +%F).dump
+docker compose cp harness:/data/secrets.key ./secrets.key.backup
+chmod 600 harness-*.dump secrets.key.backup
+```
+
+Copy both off the Droplet. DigitalOcean's Droplet backups also include the Docker volumes.
 
 ## 9. Removing it
 
-Destroy the Droplet in the control panel (or `doctl compute droplet delete ai-harness-demo`) and delete the DNS record. Billing stops when the Droplet is destroyed.
+Destroy the Droplet in the control panel (or `doctl compute droplet delete burrow`) and delete the DNS record. Billing stops when the Droplet is destroyed.

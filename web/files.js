@@ -97,7 +97,7 @@ export class AttachmentTray {
       const bases = Array.isArray(list?.data) ? list.data : [];
       this.menuEl.lastElementChild.remove();
       if (!bases.length) {
-        this.menuEl.append(h('div', { class: 'attach-note', text: 'No knowledge bases yet (Settings → Knowledge).' }));
+        this.menuEl.append(h('div', { class: 'attach-note', text: 'No knowledge bases yet (Library → Knowledge).' }));
       }
       for (const kb of bases) {
         const attached = this.items.some((item) => item.kind === 'knowledge' && item.id === kb.id);

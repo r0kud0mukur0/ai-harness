@@ -51,7 +51,7 @@ services:
       # CLOUDFLARE_DNS_TOKEN_FILE: ${CLOUDFLARE_DNS_TOKEN_FILE:-/run/secrets/cloudflare_dns_token}
 
       # Per-user Proxmox sandboxes are not configured in this generic deployment.
-      # Setting them up needs docs/SANDBOXES.md, which is coming later.
+      # Setting them up: docs/DEPLOY_PROXMOX.md, section 11 (optional per-user sandboxes).
     ports:
       # Loopback-only by default. To publish on other interfaces, change or remove
       # 127.0.0.1 and put the service behind TLS and an access-controlled proxy.

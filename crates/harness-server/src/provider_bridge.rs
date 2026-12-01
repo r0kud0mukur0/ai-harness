@@ -25,8 +25,38 @@ write(home/'.local/bin/harness-delegate','#!/bin/sh\nexec python3 "$HOME/.local/
 if 'token' in d:write(home/'.local/state/harness/bridge.json',json.dumps({'url':d['url'],'token':d['token']}),0o600)
 "#;
 
+pub const ROLES: [&str; 5] = ["consultant","planner","coder","reviewer","qa"];
+
 pub fn definition() -> Value {
-    json!({"type":"function","function":{"name":"delegate_agent","description":"Ask Claude, Codex or the local DeepSeek model for a second opinion, plan, review or code proposal. Supply a self-contained task and context; consult mode returns advice; work mode edits the current project and runs tests. Use work only for an authorized coding task; review the returned results. Claude/Codex use this account's signed-in official CLI. One worker at a time, no recursive delegation.","parameters":{"type":"object","properties":{"mode":{"type":"string","enum":["consult","work"],"default":"consult"},"provider":{"type":"string","enum":["claude","codex","deepseek"]},"prompt":{"type":"string","maxLength":48000}},"required":["provider","prompt"],"additionalProperties":false}}})
+    json!({"type":"function","function":{"name":"delegate_agent","description":"Ask Claude, Codex or the local model for a second opinion, plan, review, code or QA. Prefer `role` (consultant, planner, coder, reviewer, qa): each role has a configured main model and backup, and falls back to the local model if both fail. Or name a `provider` directly. Supply a self-contained task and context; consult mode returns advice; work mode edits the current project and runs tests (coder and qa default to work in a project). Use work only for an authorized coding task; review the returned results. One worker at a time, no recursive delegation.","parameters":{"type":"object","properties":{"role":{"type":"string","enum":ROLES},"mode":{"type":"string","enum":["consult","work"]},"provider":{"type":"string","enum":["claude","codex","deepseek"]},"prompt":{"type":"string","maxLength":48000}},"required":["prompt"],"additionalProperties":false}}})
+}
+
+/// One delegation target: a provider and, for Claude/Codex, an optional model name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target { pub provider: String, pub model: Option<String> }
+
+fn parse_target(raw: &str) -> anyhow::Result<Target> {
+    let (provider, model) = match raw.split_once(':') { Some((p, m)) => (p, Some(m)), None => (raw, None) };
+    ensure!(matches!(provider,"claude"|"codex"|"deepseek"), "Unknown provider {provider:?} in delegation roles");
+    if let Some(m) = model {
+        ensure!(!m.is_empty() && m.len() <= 64 && !m.starts_with('-') && m.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)), "Invalid model name {m:?} in delegation roles");
+    }
+    Ok(Target{provider:provider.to_owned(), model:model.filter(|_| provider!="deepseek").map(str::to_owned)})
+}
+
+/// Reads HARNESS_DELEGATE_ROLES, e.g. {"reviewer":["claude:claude-opus-5-5","codex:gpt-5.6-sol"]}.
+/// Every chain ends with the local model, so a role still answers when both cloud models fail.
+pub fn role_chain(config: Option<&str>, role: &str) -> anyhow::Result<Vec<Target>> {
+    ensure!(ROLES.contains(&role), "Choose a role: consultant, planner, coder, reviewer or qa");
+    let mut chain = Vec::new();
+    if let Some(raw) = config.filter(|c| !c.trim().is_empty()) {
+        let map: std::collections::HashMap<String, Vec<String>> = serde_json::from_str(raw).context("HARNESS_DELEGATE_ROLES must map each role to a list of provider:model entries")?;
+        for t in map.get(role).into_iter().flatten() { chain.push(parse_target(t)?); }
+    }
+    let local = Target{provider:"deepseek".into(), model:None};
+    if !chain.contains(&local) { chain.push(local); }
+    chain.truncate(4);
+    Ok(chain)
 }
 
 pub fn validate(provider: &str, prompt: &str) -> anyhow::Result<()> {
@@ -94,10 +124,33 @@ pub async fn complete(State(st): State<AppState>, headers: HeaderMap, Json(input
 
 pub async fn delegate(st: &AppState, spec: &crate::runs::RunSpec, args: &Value) -> anyhow::Result<crate::tools::ToolOutput> {
     ensure!(spec.autonomy.may_delegate() && spec.sandbox && spec.remote.is_none(), "Provider delegation needs an owner-controlled VM chat");
-    let provider=args["provider"].as_str().unwrap_or("");
     let prompt=args["prompt"].as_str().unwrap_or("");
+    let Some(role)=args["role"].as_str() else {
+        let provider=args["provider"].as_str().unwrap_or("");
+        let mode=args["mode"].as_str().unwrap_or("consult");
+        return attempt(st,spec,&Target{provider:provider.to_owned(),model:None},mode,prompt).await;
+    };
+    let chain=role_chain(std::env::var("HARNESS_DELEGATE_ROLES").ok().as_deref(),role)?;
+    let default_mode=if matches!(role,"coder"|"qa") && spec.project.is_some() {"work"} else {"consult"};
+    let mode=args["mode"].as_str().unwrap_or(default_mode);
+    let mut failures=Vec::new();
+    for target in &chain {
+        let label=match &target.model {Some(m)=>format!("{} ({m})",target.provider),None if target.provider=="deepseek"=>"local model".to_owned(),None=>target.provider.clone()};
+        match attempt(st,spec,target,mode,prompt).await {
+            Ok(mut out)=>{
+                let note=if failures.is_empty() {String::new()} else {format!(" after fallback; failed: {}",failures.join("; "))};
+                out.text=format!("[{role} answered by {label}{note}]\n{}",out.text);
+                return Ok(out);
+            }
+            Err(e)=>failures.push(format!("{label}: {}",e.to_string().chars().take(300).collect::<String>())),
+        }
+    }
+    anyhow::bail!("Every model for the {role} role failed: {}",failures.join("; "))
+}
+
+async fn attempt(st: &AppState, spec: &crate::runs::RunSpec, target: &Target, mode: &str, prompt: &str) -> anyhow::Result<crate::tools::ToolOutput> {
+    let provider=target.provider.as_str();
     validate(provider,prompt)?;
-    let mode=args["mode"].as_str().unwrap_or("consult");
     ensure!(matches!(mode,"consult"|"work"),"Choose consult or work mode");
     ensure!(mode!="work" || spec.project.is_some(),"Work mode requires a project chat");
     if provider=="deepseek" && mode=="consult" {return Ok(crate::tools::ToolOutput{text:local_answer(st,prompt).await?,sources:vec![]});}
@@ -105,7 +158,9 @@ pub async fn delegate(st: &AppState, spec: &crate::runs::RunSpec, args: &Value) 
     let h=manager.ensure(spec.owner).await?;
     install(&h,json!({"script":SCRIPT})).await?;
     // No prompt interpolated into a shell command; arguments and stdin remain data.
-    let mut req=ExecRequest::shell(format!("[ ! -f /etc/harness-provider.env ] || . /etc/harness-provider.env; exec python3 \"$HOME/.local/lib/harness/delegate.py\" {provider} --mode {mode}"))
+    // provider, mode and model are validated above to plain identifiers.
+    let model=target.model.as_deref().map(|m|format!(" --model {m}")).unwrap_or_default();
+    let mut req=ExecRequest::shell(format!("[ ! -f /etc/harness-provider.env ] || . /etc/harness-provider.env; exec python3 \"$HOME/.local/lib/harness/delegate.py\" {provider} --mode {mode}{model}"))
         .stdin(prompt).timeout_ms(if mode=="work" {620000} else {250000});
     req.max_output_bytes=Some(32768);
     req.env.extend(st.sbx.exec_env());
@@ -117,6 +172,18 @@ pub async fn delegate(st: &AppState, spec: &crate::runs::RunSpec, args: &Value) 
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn role_chains_end_with_the_local_model() {
+        let cfg=r#"{"reviewer":["claude:claude-opus-5-5","codex:gpt-5.6-sol"],"coder":["deepseek"]}"#;
+        let chain=role_chain(Some(cfg),"reviewer").unwrap();
+        assert_eq!(chain.iter().map(|t|(t.provider.as_str(),t.model.as_deref())).collect::<Vec<_>>(),
+            vec![("claude",Some("claude-opus-5-5")),("codex",Some("gpt-5.6-sol")),("deepseek",None)]);
+        assert_eq!(role_chain(Some(cfg),"coder").unwrap().len(),1);
+        assert_eq!(role_chain(None,"qa").unwrap(),vec![Target{provider:"deepseek".into(),model:None}]);
+        assert!(role_chain(Some(cfg),"boss").is_err());
+        assert!(role_chain(Some(r#"{"qa":["claude:x; rm -rf /"]}"#),"qa").is_err());
+        assert!(role_chain(Some(r#"{"qa":["claude:--dangerous"]}"#),"qa").is_err());
+        assert!(role_chain(Some(r#"{"qa":["shell:x"]}"#),"qa").is_err());
+    }
     #[test] fn rejects_invalid_and_oversized_requests() {
         assert!(validate("claude","review this code").is_ok());
         assert!(validate("claude; rm -rf /","task").is_err());

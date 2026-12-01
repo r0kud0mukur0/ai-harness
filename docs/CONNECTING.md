@@ -10,7 +10,7 @@ The server serves the web UI itself. There is no separate web build or developme
 
 ### Using Tailscale
 
-Install Tailscale on the device, sign in to the same tailnet as the server, and open the server's `https://ai-harness.<tailnet>.ts.net` address. No Cloudflare Access service token is needed.
+Install Tailscale on the device, sign in to the same tailnet as the server, and open the server's `https://ai-harness.<tailnet>.ts.net` address (`ai-harness` is the default machine name; it is whatever `TS_HOSTNAME` is set to on the server). No Cloudflare Access service token is needed.
 
 ## CLI
 
@@ -22,7 +22,7 @@ Download `burrow` for your operating system from the repository's Releases page,
 cargo build --release -p harness-cli
 ```
 
-The built executable is `target/release/harness-cli` on Linux and macOS, or `target\release\burrow.exe` on Windows. Put it on your `PATH` or invoke it by its full path.
+The built executable is `target/release/burrow` on Linux and macOS, or `target\release\burrow.exe` on Windows. Put it on your `PATH` or invoke it by its full path.
 
 ### Sign in
 
@@ -48,7 +48,7 @@ Use `burrow login --service-token` to replace the Access service token. Use `bur
 
 ### Using Tailscale
 
-Install Tailscale on the computer, sign in to the same tailnet as the server, and use the server's `https://ai-harness.<tailnet>.ts.net` URL. Choose Tailscale at the connection prompt; no service token is needed. `burrow check` suggests `tailscale status` when the connection fails.
+Install Tailscale on the computer, sign in to the same tailnet as the server, and use the server's `https://<machine>.<tailnet>.ts.net` URL. Choose Tailscale at the connection prompt; no service token is needed. `burrow check` suggests `tailscale status` when the connection fails.
 
 ### Settings and secrets
 
@@ -64,25 +64,41 @@ The session token and Client Secret go to the operating system credential store 
 
 ### Commands
 
+`burrow --help` lists every command, grouped as Start, Chat, Projects, Library, Automations, Memory, Integrations, Account and Admin. `burrow <command> --help` shows the options and an example for each. The most common ones:
+
 | Command | Purpose |
 |---|---|
-| `burrow login` | Ask for server, optional Access token, email, and password, then sign in. |
-| `burrow chat MESSAGE` | Start a conversation and stream one reply. |
-| `burrow chat -c MESSAGE` | Continue the last conversation. The long form is `--continue`. |
-| `burrow chat --conv ID MESSAGE` | Continue a conversation by full ID, unique prefix, or the short suffix shown by `ls`. |
-| `burrow chat -m MODEL MESSAGE` | Use a model for this chat. The long form is `--model`. |
-| `burrow chat -t MESSAGE` | Print the model's thinking to stderr. The long form is `--thinking`. |
-| `burrow chat` | Start the interactive REPL when no message or piped input is supplied. |
-| `burrow ls` | List the 20 most recent conversations. |
-| `burrow ls -q QUERY -n 50` | Search titles and messages, returning up to 50 conversations. The long forms are `--query` and `--limit`. |
-| `burrow show ID` | Print the active branch of a conversation. |
-| `burrow rm ID` | Delete a conversation. |
-| `burrow models` | List engine models and mark the selected default. |
-| `burrow use-model MODEL` | Save the CLI's default model. |
+| `burrow login` | Ask for the server, connection type, optional Access token, email and password, then sign in. |
+| `burrow check` | Test the connection to the server and the Cloudflare Access token. |
 | `burrow whoami` | Show the signed-in account and server. |
-| `burrow logout` | Sign out this device and remove its saved session token. |
-| `burrow register --invite CODE` | Create an account with an invite. Add `--server URL` for a new server. |
-| `burrow invite --role user --email you@example.com --days 7` | Admin: create a one-time invite. `--role` also accepts `admin`; email is optional and days defaults to 7. |
+| `burrow logout` | Sign out this computer and remove its saved session token. |
+| `burrow register --invite CODE` | Create an account with an invite code. Add `--server URL` for a new server. |
+| `burrow` or `burrow ui` | Open the interactive workspace (needs a terminal). |
+| `burrow chat MESSAGE` | Start a chat and stream one reply. |
+| `burrow chat -c MESSAGE` | Continue the last chat (`--continue`). |
+| `burrow chat --conv CHAT MESSAGE` | Continue a chat by ID, unique prefix or title (`--chat` also works). |
+| `burrow chat -m MODEL MESSAGE` | Use a model for this message (`--model`). |
+| `burrow chat -t MESSAGE` | Print the model's thinking to stderr (`--thinking`). |
+| `burrow chat --mode plan MESSAGE` | Start in Plan mode (plans without running tools); `build` runs tools. |
+| `burrow chat --project NAME MESSAGE` | Start the new chat inside a project. |
+| `burrow chat --attach FILE MESSAGE` | Upload a file and attach it (repeat for more). `--kb NAME` attaches a knowledge base. |
+| `burrow chat list` | List the 20 most recent chats. `-s TEXT` searches titles and messages, `-n 50` shows more, `--pinned` and `--archived` filter. |
+| `burrow chat get CHAT` | Print a chat's messages, or export it as Markdown or JSON. |
+| `burrow chat rename CHAT TITLE` | Rename a chat. |
+| `burrow chat pin CHAT` / `unpin` | Pin a chat to the top of the list, or unpin it. |
+| `burrow chat archive CHAT` / `restore` | Archive a chat, or bring it back. |
+| `burrow chat delete CHAT` | Delete a chat permanently (asks first; `--yes` skips the question). |
+| `burrow chat share CHAT --yes` | Create a read-only link to a snapshot of the chat. `burrow chat unshare CHAT` revokes it. |
+| `burrow chat stop` | Stop the running reply. If several are running, pass a run ID, prefix or chat title; `burrow chat runs` lists them. |
+| `burrow model list` | List models; `*` marks your default. |
+| `burrow model use MODEL` | Save the default model for new chats on this computer. |
+| `burrow admin invite create --role user --email you@example.com --days 7` | Admin: create a one-time invite code. |
+
+Every command accepts `--json` for compact JSON output (errors too), `--quiet` to hide confirmations, and `--color auto|always|never`. Data goes to stdout; prompts and progress go to stderr. Exit codes: `0` ok, `1` failed, `2` usage, `3` not signed in, `4` not found, `5` permission, `6` network or server.
+
+The [user guide](USER_GUIDE.md#cli-cheat-sheet) has a longer cheat sheet covering projects, automations, memory, integrations and admin tasks.
+
+Older command names (`burrow ls`, `show`, `rm`, `models`, `use-model`, `invite`, `job`, `mcp` and others) still work for existing scripts but are hidden from help. Use the names above in new scripts.
 
 Examples:
 
@@ -90,6 +106,7 @@ Examples:
 burrow chat "Explain this repository"
 burrow chat -c -m MODEL_ID -t "Continue with the next step"
 burrow chat --conv CONVERSATION_ID "Reply in this conversation"
+burrow --json chat list -n 100
 ```
 
 Piped stdin is appended to the message after a blank line:
@@ -99,7 +116,9 @@ git diff | burrow chat "Review this change"
 cat notes.txt | burrow chat "Summarize these notes"
 ```
 
-With no message, the interactive REPL accepts:
+If the message starts with a word that is also a subcommand, put `--` first: `burrow chat -- list the steps`.
+
+`burrow chat` with no message and no piped input starts a simple line-by-line chat:
 
 - `/new` to start a new conversation.
 - `/model NAME` to switch models.
@@ -138,9 +157,11 @@ The Burrow iOS app is available separately. Its source is not in this repository
 2. Choose the **Connection type**: **Direct**, **Cloudflare Access**, or **Tailscale**. Cloudflare Access shows the service token **Client ID** and **Client Secret** fields; Direct and Tailscale need no token.
 3. Sign in. The app stores its secrets in the device Keychain.
 
+To change the server address, connection type or service token later, open **Settings → Server connection**. Changing the server signs you out on that device.
+
 ### Using Tailscale
 
-Install Tailscale on the iPhone, sign in to the same tailnet as the server, and use the server's `https://ai-harness.<tailnet>.ts.net` URL with the Tailscale connection type. No service token is needed. The app can open the Tailscale app if the server is unreachable.
+Install Tailscale on the iPhone, sign in to the same tailnet as the server, and use the server's `https://<machine>.<tailnet>.ts.net` URL with the Tailscale connection type. No service token is needed. The app can open the Tailscale app if the server is unreachable.
 
 A server admin can create your account directly, or issue an invite code for self-registration. Complete registration with that invite in the web UI or with `burrow register --invite CODE`. Cloudflare Access service-token sign-in does not replace the Burrow account.
 
@@ -154,12 +175,12 @@ A server admin can create your account directly, or issue an invite code for sel
 
 The token lets a client pass Cloudflare Access without an interactive browser login. Each user still signs in to Burrow with an email address and password. Keep the Client Secret private and revoke the token in Zero Trust if it is exposed.
 
-The server must also have the correct `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` values so it verifies the Access JWT at the origin. See [Exposing it safely](SELF_HOSTING.md#exposing-it-safely).
+The server must also have the correct `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` values so it verifies the Access JWT at the origin. See [Reaching Burrow from outside your network](REMOTE_ACCESS.md#option-a-cloudflare-tunnel-and-cloudflare-access).
 
 ## Interactive terminal workspace
 
 Run `burrow` without a subcommand in a terminal. Type `/` to browse commands with descriptions; type to filter, use arrow keys to select, Tab to complete, Enter to run, and Escape to dismiss. Ctrl+P opens the command palette while preserving your message draft. Use `/chats` to find a conversation, `/sessions` to follow running work, `/projects` for projects, `/models` to choose a model, and `/help` for shortcuts. Exiting detaches; `/cancel` stops the current run. All clients use the same server conversations.
 
-Create a private project with `/project-new Project name`, or connect an owned agent with `/project-connect AGENT_ID Project name`. In the project chat list, press `n` for a new chat or `m` for its map. Detailed map editing, impact, archive and restore commands are under `burrow projects --help`. Coding availability depends on the server sandbox or connected workspace. Maps show known relationships and may be incomplete.
+Create a private project with `/project-new Project name`, or connect an owned agent with `/project-connect AGENT_ID Project name`. In the project chat list, press `n` for a new chat or `m` for its map. Detailed map editing, impact, archive and restore commands are under `burrow project --help`. Coding availability depends on the server sandbox or connected workspace. Maps show known relationships and may be incomplete.
 
 When using Cloudflare Access, clients probe the same server address anonymously. If the Burrow connection endpoint is reachable directly, they omit Cloudflare credentials while retaining your Burrow login. Otherwise they use your configured Access connection. Tailscale networking must already be available on the device. Mutations are never automatically replayed when a route changes.

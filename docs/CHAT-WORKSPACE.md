@@ -1,9 +1,10 @@
 # Chat workspace
 
-Open **Chat panels** at the top right of a conversation to choose Changes,
-Browser, Files, Terminal or Background tasks. On wide web windows the tools
-also have individual buttons. Selecting the active tool again, or pressing
-the panel's close button, returns the space to the conversation.
+Open the **inspector** at the top right of a conversation to choose Artifacts,
+Knowledge, Files, Changes, Terminal or Browser; Background tasks is under
+**Chat tools**. On narrow web windows every panel is listed under Chat tools.
+Selecting the active panel again, or pressing the panel's close button,
+returns the space to the conversation.
 
 The panel sits on the right on wide screens. Narrow web panes show it over
 the conversation; iOS uses the native trailing inspector, which becomes a
