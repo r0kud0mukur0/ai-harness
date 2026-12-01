@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run the unmodified provider CLIs in separate persistent, per-project terminals.
+set -eu
+provider=${1:-}
+action=${2:-open}
+case "$provider" in claude|codex) ;; *) echo 'Usage: harness-provider claude|codex [open|login|status]' >&2; exit 2;; esac
+case "$action" in open|login|status) ;; *) echo 'Use open, login or status.' >&2; exit 2;; esac
+export PATH="$HOME/.local/harness-clis/node_modules/.bin:$HOME/.local/bin:$PATH"
+if [ -f /etc/harness-provider.env ]; then . /etc/harness-provider.env; fi
+command -v "$provider" >/dev/null || { echo "$provider is not installed in this workspace runtime." >&2; exit 1; }
+if [ "$action" = status ]; then
+  "$provider" --version
+  if [ "$provider" = codex ]; then exec codex login status; else exec claude auth status; fi
+fi
+command -v tmux >/dev/null || { echo 'Install tmux to keep provider sessions running.' >&2; exit 1; }
+[ -t 0 ] && [ -t 1 ] || { echo 'Open an interactive Harness terminal first.' >&2; exit 1; }
+project=$(printf '%s' "$PWD" | sha256sum | cut -c1-12)
+name="harness-$provider-$project"
+if [ "$action" = login ]; then
+  name="harness-$provider-login"
+  if [ "$provider" = codex ]; then command='codex login --device-auth'; else command='claude auth login'; fi
+else
+  command="$provider"
+fi
+# A dedicated socket isolates these sessions from unrelated tmux use. Leaving the
+# Harness panel detaches only; neither provider is signed in on the user's behalf.
+unset TMUX
+exec tmux -L harness-providers new-session -A -s "$name" -c "$PWD" "$command"

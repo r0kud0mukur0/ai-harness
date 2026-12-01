@@ -1,3 +1,4 @@
+import { openPlan } from './lifeos.js';
 import { request, getToken } from './api.js';
 import { h, openModal, confirmDialog } from './ui.js';
 
@@ -23,7 +24,7 @@ export function openProjects({ onOpenConversation, defaultModel, initialId, crea
   const body = modal.body;
   const api = (path, options = {}) => request(path, { ...options, signal: controller.signal });
   const path = suffix => `/v1/projects/${project.id}${suffix || ''}`;
-  function screen(...nodes) { dirty = false; body.replaceChildren(...nodes); }
+  function screen(...nodes) { dirty = false; body.replaceChildren(...nodes.filter(node => node !== false && node !== null && node !== undefined)); }
   function error(node, e) { if (alive()) node.replaceChildren(h('p', { role: 'alert', text: e.message || String(e) })); }
   function back() { return button('All projects', () => list()); }
   async function list() {
@@ -39,7 +40,7 @@ export function openProjects({ onOpenConversation, defaultModel, initialId, crea
         capabilities = v.capabilities;
         notice.replaceChildren();
         for (const p of v.data) rows.append(h('section', { class: 'settings-section' },
-          button(p.name, () => detail(p.id)), h('p', { class: 'muted small', text: p.kind === 'agent' ? 'Connected workspace' : 'Private project' })));
+          button(p.name, () => detail(p.id)), h('p', { class: 'muted small', text: p.access?.role === 'member' ? 'Shared project' : p.kind === 'agent' ? 'Connected workspace' : 'Private project' })));
         if (!rows.children.length) notice.textContent = archived ? 'No archived projects.' : 'No projects yet. Create one to get started.';
         if (v.next_before) {
           const more = button('Load more', async () => { more.disabled = true; await load(v.next_before); more.remove(); });
@@ -83,7 +84,9 @@ export function openProjects({ onOpenConversation, defaultModel, initialId, crea
     const turn = ++generation, notice = h('div', { role: 'status', text: 'Loading project…' });
     screen(back(), notice);
     try {
-      const v = await api(`/v1/projects/${id}/map`);
+      const info = await api(`/v1/projects/${id}`);
+      if (!alive() || turn !== generation) return;
+      const v = info.access?.role === 'member' ? {project:info,nodes:[],edges:[]} : await api(`/v1/projects/${id}/map`);
       if (!alive() || turn !== generation) return;
       map = v; project = v.project; renderDetail();
     } catch (e) { if (turn === generation) { error(notice, e); notice.append(button('Retry', () => detail(id))); } }
@@ -96,14 +99,14 @@ export function openProjects({ onOpenConversation, defaultModel, initialId, crea
         const c = await api('/v1/conversations', { method: 'POST', body: { project_id: project.id, ...(defaultModel ? { model: defaultModel } : {}) } });
         if (alive() && turn === generation) { busy = false; modal.close(); onOpenConversation?.(c.id); }
       } catch (e) { error(notice, e); notice.append(h('p', { text: 'Refresh the chat list before trying again; the chat may already have been created.' })); }
-      finally { busy = false; newChat.disabled = project.archived; }
-    }, project.archived);
+      finally { busy = false; newChat.disabled = project.archived || project.access?.can_create_chat === false; }
+    }, project.archived || project.access?.can_create_chat === false);
     screen(back(), h('h2', { text: project.name }),
       h('p', { class: 'muted', text: project.archived ? 'Archived · Your chats and files are kept.' : project.execution.state === 'ready' ? 'Ready to work' : (project.execution.reason || 'Coding is currently unavailable. You can still plan and chat.') }),
-      h('div', { class: 'modal-actions' }, newChat, button('Rename', rename), button(project.archived ? 'Restore project' : 'Archive project', archive)), notice,
-      h('details', {}, h('summary', { text: 'Workspace details' }), h('p', { text: project.workspace_root }), h('p', { class: 'muted small', text: 'Project folders organize files. Commands use your workspace permissions.' })),
+      h('div', { class: 'modal-actions' }, newChat, project.access?.role !== 'member' && button('Goals', () => openPlan({projectId:project.id})), project.access?.can_manage_members !== false && button('Sharing', () => sharing()), project.access?.role !== 'member' && button('Rename', rename), project.access?.role !== 'member' && button(project.archived ? 'Restore project' : 'Archive project', archive)), notice,
+      project.access?.role !== 'member' && h('details', {}, h('summary', { text: 'Workspace details' }), h('p', { text: project.workspace_root }), h('p', { class: 'muted small', text: 'Project folders organize files. Commands use your workspace permissions.' })),
       h('section', { class: 'settings-section' }, h('h3', { text: 'Chats' }), button('Refresh chats', () => { chats.replaceChildren(); loadChats(); }), chatStatus, chats),
-      h('section', { class: 'settings-section' }, h('h3', { text: 'Feature and file map' }), h('p', { class: 'muted', text: `Known connections · ${project.map_freshness}. Some connections may be missing.` }),
+      project.access?.role !== 'member' && h('section', { class: 'settings-section' }, h('h3', { text: 'Feature and file map' }), h('p', { class: 'muted', text: `Known connections · ${project.map_freshness}. Some connections may be missing.` }),
         h('div', { class: 'modal-actions' }, button('Add feature', () => editNode('feature'), project.archived), button('Add file', () => editNode('file'), project.archived), button('Add connection', () => editEdge(), project.archived)), ...mapRows()));
     async function loadChats(before) {
       chatStatus.textContent = 'Loading chats…';
@@ -117,6 +120,30 @@ export function openProjects({ onOpenConversation, defaultModel, initialId, crea
       } catch (e) { if (generation === turn) error(chatStatus, e); }
     }
     loadChats();
+  }
+  async function sharing() {
+    const id=project.id, turn=++generation, notice=h('p',{role:'status',text:'Loading sharing…'});
+    screen(button('Back to project',()=>detail(id)),h('h2',{text:'Share '+project.name}),notice);
+    try {
+      const members=await api(`/v1/projects/${id}/members`);
+      if(!alive()||generation!==turn)return;
+      notice.replaceChildren();
+      if(!members.access?.can_manage_members){notice.textContent='Only the project owner can manage sharing.';return;}
+      const chats=[];let before;
+      do {const page=await api(`/v1/projects/${id}/conversations`,{query:{limit:200,...(before?{before}:{})}});chats.push(...page.data);before=page.next_before;}while(before&&alive()&&generation===turn);
+      if(!alive()||generation!==turn)return;
+      const email=h('input',{type:'email',required:true,placeholder:'person@example.com','aria-label':'Member email'});
+      const visibility=select([['all','All project chats, including future chats'],['selected','Only selected chats']],'all');
+      const choices=h('div',{hidden:true});
+      for(const c of chats)choices.append(h('label',{class:'field'},h('input',{type:'checkbox',value:c.id}),h('span',{text:c.title||'New chat'})));
+      visibility.onchange=()=>{choices.hidden=visibility.value!=='selected';};
+      const save=h('button',{class:'btn primary',type:'submit',text:'Save sharing'});
+      const form=h('form',{},field('Harness account email',email),field('Chat access',visibility),choices,save);
+      form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await api(`/v1/projects/${id}/members`,{method:'POST',body:{email:email.value.trim(),visibility:visibility.value,conversation_ids:visibility.value==='selected'?[...choices.querySelectorAll('input:checked')].map(n=>n.value):[]}});if(alive()&&generation===turn)await sharing();}catch(e){error(notice,e);}finally{save.disabled=false;}};
+      const rows=h('div');
+      for(const m of members.data)rows.append(h('section',{class:'settings-section'},h('strong',{text:m.name||m.email}),h('p',{text:`${m.email} · ${m.visibility==='all'?'All project chats':m.conversation_ids.length+' selected chats'}`}),button('Edit access',()=>{email.value=m.email;visibility.value=m.visibility;choices.hidden=m.visibility!=='selected';for(const n of choices.querySelectorAll('input'))n.checked=m.conversation_ids.includes(n.value);email.focus();}),button('Remove access',async()=>{if(!await confirmDialog({title:'Remove project access?',message:m.email+' will lose access to these chats.',confirmLabel:'Remove access'}))return;try{await api(`/v1/projects/${id}/members/${m.user_id}`,{method:'DELETE'});if(alive()&&generation===turn)await sharing();}catch(e){error(notice,e);}})));
+      body.append(h('p',{class:'muted',text:'Members can read and reply in shared chats. Your personal connectors, account files and coding runtime are not shared.'}),rows,form);
+    }catch(e){error(notice,e);}
   }
   function mapRows() {
     const nodes = new Map(map.nodes.map(n => [n.id, n]));

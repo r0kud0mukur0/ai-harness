@@ -349,7 +349,7 @@ async fn draft_upload_raw_multipart_exact_continuation_and_private_download() {
             refreshed.last_error,
             peer.state.calls.lock().unwrap()
         );
-        let defs = run_tools(&f.st, f.owner, false).await;
+        let defs = run_tools(&f.st, f.owner, false, f.conversation).await;
         let text = serde_json::to_string(&defs.defs).unwrap();
         assert!(text.contains("file_id"));
         assert!(!text.contains("\"data\""));

@@ -106,6 +106,18 @@ enum Cmd {
     Audit { #[command(subcommand)] command: access::AuditCmd, #[arg(long, global=true)] json: bool },
     /// Projects: list, create, get, rename, archive, restore, chats, map and impact.
     Projects { #[command(subcommand)] command: projects::Projects, #[arg(long, global=true)] json: bool },
+    /// Read or change a chat's coding mode. Plan disables execution tools.
+    ChatMode {
+        conversation: uuid::Uuid,
+        #[arg(long, value_parser=["plan","build"])] mode: Option<String>,
+    },
+    /// Read or assign a skill/connector to all projects or selected projects.
+    IntegrationScope {
+        #[arg(value_parser=["skill","mcp"])] kind: String,
+        id: uuid::Uuid,
+        #[arg(long, conflicts_with="project")] all: bool,
+        #[arg(long)] project: Vec<uuid::Uuid>,
+    },
     /// Native artifact commands: documents, boards, sheets, charts, sharing and history
     Artifact {
         #[command(subcommand)] command: artifacts::Command,
@@ -264,6 +276,25 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Share { command, json } => access::run_share(&signed_in(&cfg)?, access::ShareArgs { command }, json).await,
         Cmd::Audit { command, json } => access::run_audit(&signed_in(&cfg)?, access::AuditArgs { command }, json).await,
         Cmd::Projects { command, json } => projects::run(&signed_in(&cfg)?, command, json).await.map_err(|e| anyhow::anyhow!("{}", terminal::visible(&format!("{e:#}")))),
+        Cmd::ChatMode { conversation, mode } => {
+            let c = signed_in(&cfg)?;
+            let path = format!("/v1/conversations/{conversation}/mode");
+            let response = match mode {
+                Some(mode) => c.mcp_call(Method::PUT, &path, Some(&json!({"mode":mode}))).await?,
+                None => c.get(&path).await?,
+            };
+            println!("{}", serde_json::to_string_pretty(&response)?);
+            Ok(())
+        }
+        Cmd::IntegrationScope { kind, id, all, project } => {
+            let c = signed_in(&cfg)?;
+            let path = format!("/v1/integration-scopes/{kind}/{id}");
+            let response = if all || !project.is_empty() {
+                c.mcp_call(Method::PUT, &path, Some(&json!({"all_projects":all,"project_ids":project}))).await?
+            } else { c.get(&path).await? };
+            println!("{}", serde_json::to_string_pretty(&response)?);
+            Ok(())
+        }
         Cmd::Artifact { command, json } => artifacts::run(&signed_in(&cfg)?, command, json).await,
         Cmd::Activity { command, json } => activity::run(&signed_in(&cfg)?, command, json).await,
         Cmd::Folder { command, json } => library::run(&signed_in(&cfg)?, library::Command::Folder(command), json).await,

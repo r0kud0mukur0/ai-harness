@@ -19,6 +19,10 @@ export class Chat {
     this.formEl = document.getElementById('composer');
     this.inputEl = document.getElementById('composer-input');
     this.modelEl = document.getElementById('model-select');
+    this.modeEl = document.getElementById('chat-mode');
+    this.mode = 'build';
+    this.modeBusy = false;
+    this.pendingMode = false;
     this.familyEl = document.getElementById('model-family');
     this.sendEl = document.getElementById('send-btn');
     this.stopEl = document.getElementById('stop-btn');
@@ -86,6 +90,7 @@ export class Chat {
           .catch(() => {});
       }
     });
+    this.modeEl.addEventListener('change', () => this.changeMode(this.modeEl.value));
     this.stopEl.addEventListener('click', () => this.stop());
     this.jumpEl.addEventListener('click', () => {
       this.stick = true;
@@ -118,7 +123,18 @@ export class Chat {
     this.modelEl.disabled=family!=='DeepSeek';
   }
 
+  async changeMode(mode) {
+    const id=this.conversationId;
+    if(this.streaming||this.modeBusy||(this.conversation?.owner_id && this.conversation.owner_id!==this.callbacks.getUserId?.())){this.modeEl.value=this.mode;return;}
+    if(!id){this.mode=mode;return;}
+    this.modeBusy=true;this.modeEl.disabled=true;
+    try {const result=await request(`/v1/conversations/${id}/mode`,{method:'PUT',body:{mode}});if(this.conversationId===id)this.mode=result.mode;}
+    catch(e){toast(e.message);}
+    finally {if(this.conversationId===id){this.modeEl.value=this.mode;this.modeEl.disabled=false;}this.modeBusy=false;}
+  }
+
   newChat() {
+    this.mode='build';this.pendingMode=false;this.modeEl.value='build';this.modeEl.disabled=false;
     this.abortStream();
     this.conversationId = null;
     this.conversation = null;
@@ -169,9 +185,11 @@ export class Chat {
   }
 
   async loadConversation(id) {
-    const detail = await request(`/v1/conversations/${id}`);
+    const [detail, mode] = await Promise.all([request(`/v1/conversations/${id}`), request(`/v1/conversations/${id}/mode`)]);
     if (this.conversationId !== id) return;
+    this.mode=mode.mode;this.pendingMode=false;this.modeEl.value=this.mode;
     this.conversation = detail.conversation;
+    this.modeEl.disabled=!!detail.conversation.owner_id && detail.conversation.owner_id!==this.callbacks.getUserId?.();
     this.messages = Array.isArray(detail.messages) ? detail.messages : [];
     this.editingId = null;
     this.setModel(detail.conversation.model || this.model);
@@ -225,18 +243,20 @@ export class Chat {
 
   async send() {
     const text = this.inputEl.value.trim();
-    if (!text || this.streaming) return;
+    if (!text || this.streaming || this.modeBusy) return;
     if (!this.attachments.canSend()) {
       toast('Wait for the upload to finish.', 'info');
       return;
     }
 
     if (!this.conversationId) {
+      this.modeBusy=true;this.modeEl.disabled=true;
       try {
         const extra = this.callbacks.newChatOptions?.() || {};
         const conversation = await request('/v1/conversations', { method: 'POST', body: { model: extra.preset_id ? undefined : this.model, ...extra } });
         this.conversation = conversation;
         this.conversationId = conversation.id;
+        this.pendingMode=this.mode!=='build';
         if (![...this.modelEl.options].some((model) => model.value === conversation.model)) {
           this.modelEl.append(option(conversation.model, modelLabel(conversation.model)));
         }
@@ -247,7 +267,13 @@ export class Chat {
       } catch (error) {
         toast(error.message || "Can't reach the server");
         return;
-      }
+      } finally { this.modeBusy=false;this.modeEl.disabled=false; }
+    }
+    if(this.pendingMode) {
+      this.modeBusy=true;this.modeEl.disabled=true;
+      try { await request(`/v1/conversations/${this.conversationId}/mode`,{method:'PUT',body:{mode:this.mode}});this.pendingMode=false; }
+      catch(error){toast(error.message);return;}
+      finally{this.modeBusy=false;this.modeEl.disabled=false;}
     }
 
     this.inputEl.value = '';
@@ -496,6 +522,7 @@ export class Chat {
   }
 
   setStreamingUI() {
+    this.modeEl.disabled = this.streaming || this.modeBusy || !!(this.conversation?.owner_id && this.conversation.owner_id!==this.callbacks.getUserId?.());
     this.sendEl.hidden = this.streaming;
     this.stopEl.hidden = !this.streaming;
     this.sendEl.disabled = this.streaming;

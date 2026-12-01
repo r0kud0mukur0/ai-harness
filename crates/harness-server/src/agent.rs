@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn history_includes_persisted_tool_calls() {
         let message = Message {
-            id: Uuid::now_v7(), conversation_id: Uuid::now_v7(), parent_id: None,
+            id: Uuid::now_v7(), owner_id: Uuid::now_v7(), conversation_id: Uuid::now_v7(), parent_id: None,
             role: "assistant".into(), content: "Created the file.".into(),
             thinking: None, model: None,
             tool_calls: Some(json!([

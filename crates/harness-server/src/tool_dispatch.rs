@@ -134,7 +134,7 @@ impl Dispatch {
             let value=crate::projects::tool(&self.state.db,self.spec.owner,ctx,self.spec.assistant_message_id,self.spec.run_id,&call.arguments).await?;
             Ok(ToolOutput {text:value.to_string(),sources:vec![]})
         } else if crate::lifeos::is_tool(name) {
-            crate::lifeos::run_read(&self.state.db, self.spec.owner, &args).await.map(|text| ToolOutput { text, sources: vec![] })
+            crate::lifeos::run_read(&self.state.db, self.spec.owner, self.spec.project.as_ref().map(|p|p.id), &args).await.map(|text| ToolOutput { text, sources: vec![] })
         } else if learning::tools::is_tool(name) {
             learning::tools::run(&self.state.db, &mut snapshot, name, &args).await.map(|output| {
                 for card in &output.cards { self.run.emit("learning.learned", json!(card)); }

@@ -148,7 +148,7 @@ pub async fn run(db: &sqlx::PgPool, rl: &mut RunLearning, name: &str, args: &str
     let out = match name {
         "session_search" => session_search(&mut tx, rl, &a).await,
         "memory" => memory_ops(&mut tx, rl, &a).await,
-        "skills_list" => skills_list(&mut tx, &a).await,
+        "skills_list" => skills_list(&mut tx, rl, &a).await,
         "skill_view" => skill_view(&mut tx, rl, &a).await,
         "skill_manage" => skill_ops(&mut tx, rl, &a).await,
         other => Err(anyhow!("unknown tool {other:?}")),
@@ -299,9 +299,12 @@ pub async fn memory_ops(tx: &mut db::Tx, rl: &mut RunLearning, a: &Value) -> any
     Ok(Output { text: lines.join("\n"), cards })
 }
 
-async fn skills_list(tx: &mut db::Tx, a: &Value) -> anyhow::Result<Output> {
+async fn skills_list(tx: &mut db::Tx, rl: &RunLearning, a: &Value) -> anyhow::Result<Output> {
     let cat = arg(a, "category");
-    let all = skills::list(tx, false).await?;
+    let mut all = Vec::new();
+    for skill in skills::list(tx, false).await? {
+        if crate::integration_scopes::allowed(tx, "skill", skill.id, rl.conversation_id).await? { all.push(skill); }
+    }
     let lines: Vec<String> = all
         .iter()
         .filter(|s| cat.is_none_or(|c| s.category == c))
@@ -313,6 +316,7 @@ async fn skills_list(tx: &mut db::Tx, a: &Value) -> anyhow::Result<Output> {
 async fn skill_view(tx: &mut db::Tx, rl: &mut RunLearning, a: &Value) -> anyhow::Result<Output> {
     let name = arg(a, "name").context("name is required")?;
     let s = skills::get_by_name(tx, name).await?.filter(|s| s.state != "archived").ok_or_else(|| anyhow!("no skill named {name:?}"))?;
+    anyhow::ensure!(crate::integration_scopes::allowed(tx, "skill", s.id, rl.conversation_id).await?, "Skill is not assigned to this project");
     rl.viewed_skills.insert(s.name.clone());
     skills::mark_used(tx, &[s.id]).await?;
     if let Some(p) = arg(a, "file_path") {
@@ -384,6 +388,9 @@ async fn skill_manage(tx: &mut db::Tx, rl: &mut RunLearning, a: &Value) -> anyho
     let raw_name = arg(a, "name").context("name is required")?;
     let name = if skills::valid_name(raw_name) { raw_name.to_string() } else { skills::slugify(raw_name) };
     let existing = skills::get_by_name(tx, &name).await?;
+    if let Some(skill) = &existing {
+        anyhow::ensure!(crate::integration_scopes::allowed(tx, "skill", skill.id, rl.conversation_id).await?, "Skill is not assigned to this project");
+    }
 
     // Guards that apply before anything else.
     if let Some(s) = &existing {

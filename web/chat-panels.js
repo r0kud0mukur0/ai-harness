@@ -1,7 +1,9 @@
 import { request, getToken } from './api.js';
 import { h, openModal, toast } from './ui.js';
+import { openCaptures } from './lifeos.js';
+import { openShip } from './ship.js';
 
-const TABS = [['changes','Changes'],['browser','Browser'],['files','Files'],['terminal','Terminal'],['side','Side chat'],['tasks','Background tasks']];
+const TABS = [['changes','Changes'],['browser','Browser'],['files','Files'],['terminal','Terminal'],['side','Side chat'],['tasks','Background tasks'],['notes','Quick notes']];
 export class ChatPanels {
   constructor({ main, chat, onSplit }) {
     this.main=main; this.chat=chat; this.onSplit=onSplit; this.id=null; this.activeType=null; this.version=0; this.cleanup=null;
@@ -12,7 +14,7 @@ export class ChatPanels {
     main.append(this.panel);
     const button=h('button',{class:'icon-btn',type:'button',text:'☷','aria-label':'Chat panels',title:'Chat panels',onclick:()=>this.menu()});
     const icons={changes:'M6 3h9l3 3v15H6z M9 10h6 M12 7v6 M9 17h6',browser:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3c5 5 5 13 0 18 M12 3c-5 5-5 13 0 18',files:'M3 6h7l2 2h9v12H3z',terminal:'M4 6l6 6-6 6 M13 18h7',tasks:'M3 5h8v6H3z M15 5h6 M15 9h6 M3 15h8v6H3z M15 15h6 M15 19h6'};
-    const controls=h('div',{class:'chat-panel-controls','aria-label':'Workspace tools'},TABS.filter(([type])=>type!=='side').map(([type,title])=>h('button',{class:'icon-btn',type:'button',html:`<svg width=20 height=20 viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round stroke-linejoin=round aria-hidden=true><path d="${icons[type]}"/></svg>`,'aria-label':title,title,onclick:()=>this.open(type)})));
+    const controls=h('div',{class:'chat-panel-controls','aria-label':'Workspace tools'},TABS.filter(([type])=>!['side','goals','notes'].includes(type)).map(([type,title])=>h('button',{class:'icon-btn',type:'button',html:`<svg width=20 height=20 viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round stroke-linejoin=round aria-hidden=true><path d="${icons[type]}"/></svg>`,'aria-label':title,title,onclick:()=>this.open(type)})));
     main.querySelector('.topbar-actions').prepend(controls,button);
     new ResizeObserver(([entry])=>main.classList.toggle('compact-workspace',entry.contentRect.width<800)).observe(main);
     this.controls=controls;
@@ -41,12 +43,13 @@ export class ChatPanels {
     const api=(suffix,options={})=>request(`/v1/conversations/${conversation}/workspace/${suffix}`,{...options,signal:controller.signal});
     this.body.textContent='Loading…';
     try {
+      if(type==='notes') { await openCaptures({container:this.body}); return; }
       if(type==='browser') { this.browser(api,alive);return; }
       if(!this.id)throw Error('Choose or create a chat first.');
       if(type==='files')await this.files(api,alive);
       if(type==='changes') {
         const result=await api('changes');if(!alive())return;
-        this.body.replaceChildren(h('p',{class:'muted small',text:'Current project working tree, including changes made by other chats.'}),h('pre',{class:'workspace-code',text:result.output||result.error||'No changes.'}));
+        this.body.replaceChildren(h('p',{class:'muted small',text:'Current project working tree, including changes made by other chats.'}),h('button',{class:'btn',text:'Publish changes',onclick:()=>openShip({conversationId:conversation})}),h('pre',{class:'workspace-code',text:result.output||result.error||'No changes.'}));
       }
       if(type==='tasks') {
         const result=await request('/v1/runs',{signal:controller.signal});if(!alive())return;
@@ -117,11 +120,16 @@ export class ChatPanels {
   async terminal(api,alive,controller,conversation) {
     const [{Terminal},{FitAddon}]=await Promise.all([import('./vendor/xterm.mjs'),import('./vendor/addon-fit.mjs')]);if(!alive())return;
     const start=h('button',{class:'btn',text:'Start terminal',type:'button'});
-    this.body.replaceChildren(h('p',{class:'muted small',text:'An interactive shell in this project’s VM workspace. Closing the panel keeps it running; End terminal stops it. Idle terminals close after 30 minutes.'}),start);
-    start.onclick=async()=>{
-      start.disabled=true;
+    const providerButtons=['claude','codex'].flatMap(provider=>[
+      h('button',{class:'btn',text:provider==='claude'?'Claude Code':'Codex',onclick:()=>connect(`/usr/local/bin/harness-provider ${provider} open\n`)}),
+      h('button',{class:'btn',text:`Sign in to ${provider==='claude'?'Claude':'Codex'}`,onclick:()=>connect(`/usr/local/bin/harness-provider ${provider} login\n`)})
+    ]);
+    this.body.replaceChildren(h('p',{class:'muted small',text:'An interactive shell in this project’s VM workspace. Closing the panel keeps it running; End terminal stops it. Idle terminals close after 30 minutes.'}),start,h('div',{class:'preview-address'},...providerButtons),h('p',{class:'muted small',text:'Provider buttons open the official CLI in a separate persistent session. Complete its sign-in link yourself. Provider conversations remain in that CLI.'}));
+    start.onclick=()=>connect();
+    const connect=async(command)=>{
+      start.disabled=true;providerButtons.forEach(b=>b.disabled=true);
       try {
-        const existing=await api('terminals');
+        const existing=command?{data:[]}:await api('terminals');
         const opened=existing.data.find(t=>!t.ended)||await api('terminals',{method:'POST'});
         const endpoint=`/v1/conversations/${conversation}/workspace/terminals/${opened.id}`;
         if(!alive())return;
@@ -142,7 +150,8 @@ export class ChatPanels {
           }catch(e){if(!alive())return;status.textContent=e.message;if([401,403,404,409].includes(e.status)){stopped=true;return;}}
           if(!stopped)timer=setTimeout(poll,350);
         };poll();
-      }catch(e){if(alive()){start.disabled=false;toast(e.message);}}
+        if(command)await request(endpoint,{method:'POST',body:{data:command},signal:controller.signal});
+      }catch(e){if(alive()){start.disabled=false;providerButtons.forEach(b=>b.disabled=false);toast(e.message);}}
     };
   }
   async sideChat() {

@@ -26,7 +26,7 @@ export function resetLifeOS() { accountEpoch++; drafts.clear(); for (const modal
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', event => { if (drafts.size) { event.preventDefault(); event.returnValue = ''; } });
 
 function modal(title, content, onClose) {
-  const item = openModal({ page: ['Plan', 'Captures'].includes(title), title, content, wide: true, onClose: () => { dialogs.delete(item); onClose?.(); } });
+  const item = openModal({ title, content, wide: true, onClose: () => { dialogs.delete(item); onClose?.(); } });
   dialogs.add(item); return item;
 }
 async function act(action) { try { return await action(); } catch (error) { toast(error.message || 'Could not complete this action.'); } }
@@ -77,18 +77,18 @@ function formDialog(key, title, fields, initial, save, help = '', after) {
   return dialog;
 }
 
-export async function openPlan() {
+export async function openPlan({ container, projectId } = {}) {
   const root = h('div', { class: 'life-panel' }, note('Loading plan…'));
-  const dialog = modal('Plan', root);
+  const dialog = container ? (container.replaceChildren(root), { dialog: root }) : modal('Goals', root);
   let snapshot;
   const load = async () => {
-    snapshot = await request('/v1/plan'); if (!dialog.dialog.isConnected) return;
+    snapshot = await request('/v1/plan', {query: projectId ? {project_id:projectId} : undefined}); if (!dialog.dialog.isConnected) return;
     const profile = snapshot.profile;
     const list = h('div', { class: 'life-list' });
-    root.replaceChildren(note('Only explicitly selected profile and item context is included in chat. Missing measurements stay Unknown.'),
-      actions(button('Edit profile', () => editProfile()), button('New item', () => editItem()), button('Refresh', () => act(load)),
-        button('Export plan', () => act(async () => { const value = await request('/v1/plan/export'); if (dialog.dialog.isConnected) download('harness-plan.json', value); })), button('Import plan', importPlan)),
-      h('section', {}, h('h3', { text: 'Profile' }), h('p', { text: profile.mission || 'No mission yet.' }), note(profile.include_in_chat ? 'Profile included in chat' : 'Profile excluded from chat')), list);
+    root.replaceChildren(note(projectId ? 'Goals for this project. Selected goals are included only in this project’s chats.' : 'Personal goals. Open a project to manage its goals.'),
+      actions(!projectId && button('Edit profile', () => editProfile()), button('New item', () => editItem()), button('Refresh', () => act(load)),
+        !projectId && button('Export plan', () => act(async () => { const value = await request('/v1/plan/export'); if (dialog.dialog.isConnected) download('harness-plan.json', value); })), !projectId && button('Import plan', importPlan)),
+      !projectId && h('section', {}, h('h3', { text: 'Profile' }), h('p', { text: profile.mission || 'No mission yet.' }), note(profile.include_in_chat ? 'Profile included in chat' : 'Profile excluded from chat')), list);
     const seen = new Set();
     const append = (item, depth) => {
       if (seen.has(item.id)) return; seen.add(item.id);
@@ -117,7 +117,7 @@ export async function openPlan() {
       field('actual_value', 'Actual measurement (empty means Unknown)', 'number'), field('target_value', 'Target measurement (empty means Unknown)', 'number'), field('unit', 'Unit', 'text', { max: 40 }), field('due_date', 'Due date', 'date'),
       field('parent_id', 'Parent', 'select', { options: [['','No parent'], ...snapshot.items.filter(i => i.id !== item?.id).map(i => [i.id,i.title])] }),
       field('status', 'Status', 'select', { options: [['active','Active'],['in_progress','In progress'],['completed','Completed'],['archived','Archived']] }), field('include_in_chat', 'Include item in chat', 'checkbox'),
-    ], initial, body => request(`/v1/plan/items${item ? `/${item.id}` : ''}`, { method: item ? 'PATCH' : 'POST', body: { ...body, actual_value: parseNumber(body.actual_value), target_value: parseNumber(body.target_value), due_date: body.due_date || null, parent_id: body.parent_id || null } }),
+    ], initial, body => request(`/v1/plan/items${item ? `/${item.id}` : ''}`, { method: item ? 'PATCH' : 'POST', body: { ...body, project_id:projectId || item?.project_id || null, actual_value: parseNumber(body.actual_value), target_value: parseNumber(body.target_value), due_date: body.due_date || null, parent_id: body.parent_id || null } }),
     'Changing measured or output fields makes previous criterion reviews stale. Empty measurements remain Unknown.', load);
   }
   async function remove(item) {
@@ -161,10 +161,10 @@ async function openCriteria(item) {
   await act(load);
 }
 
-export async function openCaptures() {
+export async function openCaptures({ container } = {}) {
   const list = h('div', { class:'life-list' }); const status = h('select',{class:'input','aria-label':'Capture state'}, ...['','new','processing','ready','failed','quarantined','routed'].map(v=>h('option',{value:v,text:label(v)||'All states'})));
-  const root=h('div',{class:'life-panel'},note('Private spans are stripped before saving. URL references are stored, never fetched. Quarantined captures cannot be released or routed.'),actions(button('New capture',add),button('Refresh',()=>act(load)),status),list);
-  const dialog=modal('Captures',root);let generation=0;
+  const root=h('div',{class:'life-panel'},note('Your personal quick notes across chats. Save an idea or reference, then link it to a goal or propose it as memory. URLs are saved as references; their pages are not fetched.'),actions(button('New note',add),button('Refresh',()=>act(load)),status),list);
+  const dialog=container ? (container.replaceChildren(root), { dialog: root }) : modal('Quick notes',root);let generation=0;
   async function load(){const current=++generation;const {data}=await request('/v1/captures',{query:{state:status.value||undefined,limit:100}});if(!dialog.dialog.isConnected||current!==generation)return;list.replaceChildren(...data.map(c=>h('section',{class:'life-row'},h('h3',{text:c.summary||c.content?.slice(0,120)||c.source_url||'Capture'}),note(`${label(c.state)} · ${sourceLabel(c.source)} · ${formatDate(c.captured_at)}`),button('Details',()=>openCapture(c.id,load)))));if(!data.length)list.append(note('No captures in this state.'));}
   status.onchange=()=>act(load);
   function add(){formDialog('capture-new','New capture',[field('content','Text','textarea',{max:20000}),field('source_url','URL reference','url'),field('source','Source label','text',{max:80}),field('source_timestamp','Source timestamp','datetime-local'),...timestampFields],{source:'paste'},body=>request('/v1/captures',{method:'POST',body:{...body,source_timestamp:instant(body.source_timestamp),valid_from:instant(body.valid_from),valid_until:instant(body.valid_until)}}),`Private spans such as <private>…</private> are stripped before storage. URLs are not fetched. ${validityHelp}`,async result=>{toast(result.deduplicated?'Already captured; existing record returned.':'Capture saved for processing.','info');await load();});}

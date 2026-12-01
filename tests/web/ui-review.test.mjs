@@ -105,3 +105,21 @@ test('cancel response and fallback stay with their original run; failed cancella
   await Chat.prototype.stop.call(chat);
   assert.equal(timers.length, 0); assert.equal(aborted, 0);
 });
+
+
+test('chat mode changes are saved before reflecting Plan and cannot leak across chats', async () => {
+  api.setToken('fixture-mode');
+  const response = deferred(); let posted;
+  globalThis.fetch = async (path, init) => { posted = {path, body:JSON.parse(init.body)}; return response.promise; };
+  const chat = { conversationId:'chat-a', streaming:false, modeBusy:false, mode:'build', modeEl:{value:'plan',disabled:false} };
+  const changing = Chat.prototype.changeMode.call(chat,'plan');
+  assert.equal(chat.modeBusy,true);assert.equal(chat.mode,'build');
+  assert.deepEqual(posted,{path:'/v1/conversations/chat-a/mode',body:{mode:'plan'}});
+  chat.conversationId='chat-b';chat.mode='build';chat.modeEl.value='build';
+  response.resolve({ok:true,status:200,text:async()=>'{"mode":"plan"}'});
+  await changing;
+  assert.equal(chat.mode,'build');assert.equal(chat.modeEl.value,'build');
+  chat.streaming=true;chat.modeEl.value='plan';
+  await Chat.prototype.changeMode.call(chat,'plan');
+  assert.equal(chat.modeEl.value,'build');
+});

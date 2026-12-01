@@ -23,6 +23,38 @@ use uuid::Uuid;
 /// Stop a sandbox after this long without a tool call.
 const IDLE_STOP: Duration = Duration::from_secs(30 * 60);
 
+fn provider_probe() -> harness_provisioner::proto::ExecRequest {
+    // sandboxd executes this fixed command as its unprivileged agent account.
+    let mut request = harness_provisioner::proto::ExecRequest::shell(
+        "if command -v tmux >/dev/null 2>&1; then exec tmux -L harness-providers has-session; else exit 44; fi"
+    ).timeout_ms(3000);
+    request.max_output_bytes = Some(1024);
+    request
+}
+fn provider_sessions_present(output: &control::ExecOutput) -> anyhow::Result<bool> {
+    let status = &output.status;
+    if status.timed_out || status.cancelled || status.signal.is_some() {
+        bail!("provider session probe did not finish");
+    }
+    match status.code {
+        Some(0) => Ok(true),
+        Some(44) => Ok(false), // tmux is not installed, so no provider session can exist.
+        Some(1) => {
+            let error = output.stderr_lossy();
+            if error.starts_with("no server running on ")
+                || (error.starts_with("error connecting to ") && error.contains("No such file or directory")) {
+                Ok(false)
+            } else { bail!("provider session state is uncertain"); }
+        }
+        _ => bail!("provider session probe failed"),
+    }
+}
+async fn still_idle(db: &PgPool, user: Uuid, vmid: i32) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_sandboxes WHERE user_id=$1 AND vmid=$2 AND last_used_at < now() - make_interval(secs => $3))")
+        .bind(user).bind(vmid).bind(IDLE_STOP.as_secs() as f64).fetch_one(db).await
+}
+
+
 pub struct Sandboxes {
     prov: Provisioner,
     hub: ControlHub,
@@ -178,9 +210,16 @@ impl Sandboxes {
         for (user, vmid) in idle {
             let lock = self.lock(user);
             let Ok(_g) = lock.try_lock() else { continue };
+            // ensure() may have refreshed last_used_at after the candidate query, before this lock.
+            if !matches!(still_idle(&self.db, user, vmid).await, Ok(true)) { continue; }
             let vmid = vmid as u32;
             match self.prov.status(vmid).await {
                 Ok(i) if i.status == "running" => {
+                    // Never start a stopped runtime just to probe it, or kill detached work when its daemon is unavailable.
+                    let Some(handle) = self.hub.handle(vmid) else { continue; };
+                    let probe = tokio::time::timeout(Duration::from_secs(5), handle.exec_collect(provider_probe())).await;
+                    let can_stop = matches!(probe, Ok(Ok(ref output)) if matches!(provider_sessions_present(output), Ok(false)));
+                    if !can_stop { continue; }
                     self.hub.disconnect(vmid);
                     match self.prov.stop(vmid, 30).await {
                         Ok(()) => tracing::info!(vmid, %user, "stopped idle sandbox"),
@@ -241,3 +280,5 @@ impl Sandboxes {
         Arc::new(Self { prov, hub, db, locks: Mutex::new(HashMap::new()) })
     }
 }
+
+#[cfg(test)] mod tests;

@@ -14,6 +14,7 @@ use crate::db::{Tx, new_id};
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct Conversation {
     pub id: Uuid,
+    pub owner_id: Uuid,
     pub title: Option<String>,
     pub model: String,
     pub system_prompt: Option<String>,
@@ -32,6 +33,7 @@ pub struct Conversation {
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct Message {
     pub id: Uuid,
+    pub owner_id: Uuid,
     pub conversation_id: Uuid,
     pub parent_id: Option<Uuid>,
     pub role: String,
@@ -51,9 +53,9 @@ pub struct Message {
 }
 
 // `tags` is a subquery: conversation_tags has no `id`, so `id` is the outer row.
-pub(crate) const CONV_COLS: &str = "id, title, model, system_prompt, pinned, archived, active_leaf, created_at, updated_at,      folder_id, preset_id, params, project_id, ARRAY(SELECT t.tag FROM conversation_tags t WHERE t.conversation_id = id ORDER BY t.tag) AS tags";
+pub(crate) const CONV_COLS: &str = "id, owner_id, title, model, system_prompt, pinned, archived, active_leaf, created_at, updated_at,      folder_id, preset_id, params, project_id, ARRAY(SELECT t.tag FROM conversation_tags t WHERE t.conversation_id = id ORDER BY t.tag) AS tags";
 const MSG_COLS: &str =
-    "id, conversation_id, parent_id, role, content, thinking, model, tool_calls, sources, usage, status, created_at, attachments";
+    "id, owner_id, conversation_id, parent_id, role, content, thinking, model, tool_calls, sources, usage, status, created_at, attachments";
 
 pub async fn create_conversation(
     tx: &mut Tx,
@@ -266,7 +268,7 @@ pub async fn begin_assistant(
     .bind(model)
     .execute(&mut **tx)
     .await?;
-    sqlx::query("UPDATE conversations SET active_leaf = $2, model = $3, updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE conversations SET active_leaf = $2, model = CASE WHEN owner_id=nullif(current_setting('harness.user_id',true),'')::uuid THEN $3 ELSE model END, updated_at = now() WHERE id = $1")
         .bind(conversation_id)
         .bind(asst)
         .bind(model)
@@ -287,7 +289,7 @@ pub async fn begin_assistant(
 }
 
 pub async fn run_by_idempotency_key(tx: &mut Tx, key: &str) -> sqlx::Result<Option<(Uuid, Uuid)>> {
-    sqlx::query_as("SELECT id, assistant_message_id FROM runs WHERE idempotency_key = $1")
+    sqlx::query_as("SELECT id, assistant_message_id FROM runs WHERE idempotency_key = $1 AND owner_id=nullif(current_setting('harness.user_id',true),'')::uuid")
         .bind(key)
         .fetch_optional(&mut **tx)
         .await

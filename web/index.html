@@ -77,20 +77,20 @@
         <div class="sidebar-nav">
           <button id="inbox-btn" class="nav-btn" type="button"><span>Inbox</span><span id="inbox-badge" class="nav-badge" hidden>0</span></button>
         </div>
-        <nav class="primary-nav" aria-label="Workspace">
+        <nav class="primary-nav" aria-label="Personal">
           <button id="projects-btn" class="nav-btn" type="button">Projects</button>
           <button id="tools-btn" class="nav-btn" type="button">Tools & integrations</button>
         </nav>
         <div id="tools-source" hidden>
         <details class="workspace-nav">
-          <summary>Workspace</summary>
+          <summary>Personal</summary>
           <p class="muted small">Your plans, documents and shared work.</p>
           <div class="workspace-links">
 
             <button id="artifacts-btn" class="nav-btn" type="button">Artifacts</button>
-            <button id="meetings-btn" class="nav-btn" type="button">Meetings</button>
-            <button id="plan-btn" class="nav-btn" type="button">Plan</button>
-            <button id="captures-btn" class="nav-btn" type="button">Captures</button>
+            <button hidden id="meetings-btn" class="nav-btn" type="button">Meetings</button>
+            <button hidden id="plan-btn" class="nav-btn" type="button">Plan</button>
+            <button hidden id="captures-btn" class="nav-btn" type="button">Captures</button>
             <button id="knowledge-btn" class="nav-btn" type="button">Knowledge</button>
             <button id="jobs-btn" class="nav-btn" type="button">Scheduled jobs</button>
             <button id="activity-btn" class="nav-btn" type="button">Activity</button>
@@ -99,7 +99,7 @@
             <summary>Advanced tools</summary>
             <div class="workspace-links">
               <button id="mcp-btn" class="nav-btn" type="button">Connectors & requests</button>
-              <button id="ship-btn" class="nav-btn" type="button">Publish changes</button>
+              <button hidden id="ship-btn" class="nav-btn" type="button">Publish changes</button>
             </div>
             <p class="muted small">Connected coding workspaces appear below when available. Their commands run on the connected computer.</p>
           </details>
@@ -152,7 +152,7 @@
             <label class="sr-only" for="composer-input">Message</label>
             <textarea id="composer-input" rows="1" placeholder="Message Harness, or type / for commands" autocomplete="off"></textarea>
             <div class="composer-row">
-              <label class="sr-only" for="project-select">Project for new chat</label><select id="project-select" class="model-select" aria-label="Project for new chat"><option value="">Personal chat</option></select><select id="model-family" class="model-select" aria-label="Model"></select>
+              <label class="sr-only" for="project-select">Project for new chat</label><select id="project-select" class="model-select" aria-label="Project for new chat"><option value="">Personal chat</option></select><select id="chat-mode" class="model-select" aria-label="Chat mode" title="Plan drafts an approach without executing tools"><option value="build">Build</option><option value="plan">Plan</option></select><select id="model-family" class="model-select" aria-label="Model"></select>
               <label class="sr-only" for="model-select">Effort</label>
               <select id="model-select" class="model-select" title="Effort"></select>
               <label class="sr-only" for="preset-select">Preset</label>

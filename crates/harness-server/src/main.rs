@@ -1,3 +1,4 @@
+mod chat_mode;
 mod browser;
 mod access;
 mod accounts;
@@ -19,6 +20,7 @@ mod autonomy;
 mod compact;
 mod egress;
 mod mcp;
+mod integration_scopes;
 mod sandbox_cfg;
 #[cfg(test)]
 mod sandbox_tests;
@@ -47,6 +49,7 @@ mod settings;
 mod sharing;
 mod ship;
 mod projects;
+mod project_sharing;
 mod store;
 mod tailscale;
 mod tls;

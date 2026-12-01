@@ -173,7 +173,7 @@ pub async fn read_file(tx: &mut Tx, skill_id: Uuid, path: &str) -> sqlx::Result<
 }
 
 /// Skills ranked by relevance to `query` (active and stale; never archived).
-pub async fn ranked(tx: &mut Tx, query: &str, limit: i64) -> sqlx::Result<Vec<(Skill, f32)>> {
+pub async fn ranked(tx: &mut Tx, query: &str, limit: i64, conversation: Uuid) -> sqlx::Result<Vec<(Skill, f32)>> {
     let terms: Vec<String> = query
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.len() >= 3)
@@ -182,11 +182,15 @@ pub async fn ranked(tx: &mut Tx, query: &str, limit: i64) -> sqlx::Result<Vec<(S
         .collect();
     let q = terms.join(" or ");
     let rows: Vec<(Uuid, f32)> = sqlx::query_as(
-        "SELECT id, ts_rank(search, websearch_to_tsquery('english', $1)) AS r FROM skills
-         WHERE state <> 'archived' ORDER BY r DESC, pinned DESC, use_count DESC, name LIMIT $2",
+        "SELECT s.id, ts_rank(s.search, websearch_to_tsquery('english', $1)) AS r FROM skills s
+         JOIN conversations c ON c.id=$3 AND c.deleted_at IS NULL
+         LEFT JOIN integration_scopes scope ON scope.kind='skill' AND scope.resource_id=s.id
+         WHERE s.state <> 'archived' AND (COALESCE(scope.all_projects,true) OR c.project_id=ANY(scope.project_ids))
+         ORDER BY r DESC, s.pinned DESC, s.use_count DESC, s.name LIMIT $2",
     )
     .bind(&q)
     .bind(limit)
+    .bind(conversation)
     .fetch_all(&mut **tx)
     .await?;
     let mut out = Vec::with_capacity(rows.len());

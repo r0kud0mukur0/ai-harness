@@ -1,0 +1,27 @@
+#!/bin/sh
+# Owner-runtime connector entrypoints. Packages and browser profiles stay private.
+set -eu
+export PATH="$HOME/.local/harness-mcp/node_modules/.bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+[ ! -r /etc/harness-provider.env ] || . /etc/harness-provider.env
+chrome="$HOME/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome"
+case "${1:-}" in
+  playwright-chrome)
+    exec playwright-mcp --browser chrome --executable-path "$chrome" --headless --isolated --no-sandbox --proxy-server "${HTTPS_PROXY:-http://10.88.0.1:3128}" ;;
+  playwright-firefox)
+    exec playwright-mcp --browser firefox --headless --isolated --proxy-server "${HTTPS_PROXY:-http://10.88.0.1:3128}" ;;
+  chrome-devtools)
+    exec chrome-devtools-mcp --headless --isolated --executable-path "$chrome" --no-usage-statistics --no-performance-crux --chrome-arg=--no-sandbox --chrome-arg="--proxy-server=${HTTPS_PROXY:-http://10.88.0.1:3128}" ;;
+  whatsapp)
+    if [ ! -f "$HOME/.config/harness/whatsapp-bridge-ready" ]; then
+      echo 'Connect a user-authorized WhatsApp bridge at localhost:8080, then create ~/.config/harness/whatsapp-bridge-ready and enable this connector. No account session has been imported.' >&2
+      exit 1
+    fi
+    exec uv --directory "$HOME/.local/share/whatsapp-mcp/whatsapp-mcp-server" run --frozen --python 3.13 main.py ;;
+  blender)
+    if [ ! -f "$HOME/.config/harness/blender-ready" ]; then
+      echo 'Connect Blender with its MCP companion in this private runtime, then create ~/.config/harness/blender-ready and enable this connector.' >&2
+      exit 1
+    fi
+    exec uvx mcp-for-blender==2.3.1 ;;
+  *) echo 'Usage: harness-mcp playwright-chrome|playwright-firefox|chrome-devtools|whatsapp|blender' >&2; exit 2 ;;
+esac

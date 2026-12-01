@@ -746,6 +746,7 @@ async fn admit_inputs(st: &AppState, row: &TaskRow, keys: Vec<String>) -> anyhow
     Ok(())
 }
 async fn access(st: &AppState, row: &TaskRow) -> anyhow::Result<ServerRow> {
+    crate::integration_scopes::require(st, row.owner_id, "mcp", row.server_id, row.conversation_id).await?;
     let user = accounts::get_user(&st.db, row.owner_id)
         .await
         .context("owner no longer exists")?;

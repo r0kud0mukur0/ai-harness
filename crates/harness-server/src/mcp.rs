@@ -350,7 +350,7 @@ fn sanitize(s: &str) -> String {
 }
 
 /// The enabled servers `owner` can use (theirs and global ones), with their cached tools.
-pub async fn run_tools(st: &AppState, owner: Uuid, sandbox: bool) -> RunTools {
+pub async fn run_tools(st: &AppState, owner: Uuid, sandbox: bool, conversation: Uuid) -> RunTools {
     let mut out = RunTools::default();
     if !st.sbx.settings.mcp_enabled {
         return out;
@@ -375,6 +375,9 @@ pub async fn run_tools(st: &AppState, owner: Uuid, sandbox: bool) -> RunTools {
         }
     };
     for s in rows {
+        if crate::integration_scopes::require(st, owner, "mcp", s.id, conversation).await.is_err() {
+            continue;
+        }
         // stdio servers live in the user's sandbox.
         if s.transport == "stdio" && !sandbox {
             continue;
@@ -435,6 +438,7 @@ pub async fn call(
         return read_tools::run(st, call, tools.sandbox, name, args).await;
     }
     let route = tools.routes.get(name).context("unknown MCP tool")?;
+    crate::integration_scopes::require(st, call.owner, "mcp", route.server.id, call.conversation_id).await?;
     if args.len() > 128 * 1024 {
         bail!("MCP arguments exceed limit");
     }
@@ -699,6 +703,7 @@ pub async fn connect_for_call(
             bail!("MCP access is disabled");
         }
         let server = skills::server(st, call.owner, s.id).await?;
+        crate::integration_scopes::require(st, call.owner, "mcp", server.id, call.conversation_id).await?;
         if !server.enabled {
             bail!("MCP connector is disabled");
         }

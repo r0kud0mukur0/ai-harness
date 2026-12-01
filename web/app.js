@@ -8,7 +8,6 @@ import { openSettings } from './settings.js';
 import { openMcp, resetMcp } from './mcp.js';
 import { Remote } from './remote.js';
 import { openInbox, openJobs, startInboxBadge } from './autonomy.js';
-import { openShip } from './ship.js';
 import { openKnowledge } from './knowledge.js';
 import { startLearningEvents, openLearning } from './learning.js';
 import { toast, browserName, FALLBACK_MODELS, h, openModal, closeAllModals, closeWorkspacePage } from './ui.js';
@@ -21,7 +20,7 @@ import { requirePasswordChange } from './passwordgate.js';
 import { Artifacts } from './artifacts.js';
 import { requestedArtifact } from './artifact-pwa.js';
 import { openMeetings } from './meetings.js';
-import { openPlan, openCaptures, resetLifeOS } from './lifeos.js';
+import { openCaptures, resetLifeOS } from './lifeos.js';
 import { openActivity } from './activity.js';
 
 const authScreen = document.getElementById('auth-screen');
@@ -88,6 +87,7 @@ const sidebar = new Sidebar({
 });
 
 const chat = new Chat({
+  getUserId: () => user?.id,
   onTitle: (id, title) => {
     if (id) sidebar.updateTitle(id, title);
     if (!artifactsOpen && chat.conversationId === id) {
@@ -168,10 +168,9 @@ const slash = new SlashPrompts({
     { command: 'projects', title: 'Browse projects', action: () => document.getElementById('projects-btn').click() },
     { command: 'model', title: 'Choose your model', action: () => { chat.modelEl.focus(); try { chat.modelEl.showPicker(); } catch {} } },
     { command: 'connectors', title: 'Connect your apps', action: () => document.getElementById('mcp-btn').click() },
-    { command: 'meetings', title: 'Meeting notes and recordings', action: () => document.getElementById('meetings-btn').click() },
     { command: 'artifacts', title: 'Documents, boards and sheets', action: () => artifactsButton.click() },
     { command: 'knowledge', title: 'Your reference documents', action: () => document.getElementById('knowledge-btn').click() },
-    { command: 'plan', title: 'Goals and plans', action: () => document.getElementById('plan-btn').click() },
+    { command: 'notes', title: 'Quick notes', action: () => panels.open('notes') },
     { command: 'jobs', title: 'Scheduled work', action: () => jobsButton.click() },
     { command: 'inbox', title: 'Notifications and approvals', action: () => inboxButton.click() },
     { command: 'cancel', title: 'Stop the current reply', action: () => chat.stop() },
@@ -480,9 +479,8 @@ jobsButton.addEventListener('click', () => {
   closeDrawer();
   openJobs({ user, onOpenConversation: openConversationById });
 });
-document.getElementById('ship-btn').addEventListener('click', () => { closeDrawer(); openShip(); });
-document.getElementById('plan-btn').addEventListener('click', () => { closeDrawer(); openPlan(); });
-document.getElementById('captures-btn').addEventListener('click', () => { closeDrawer(); openCaptures(); });
+document.getElementById('ship-btn').addEventListener('click', () => { closeDrawer(); panels.open('changes'); });
+document.getElementById('captures-btn').addEventListener('click', () => { closeDrawer(); panels.open('notes'); });
 document.getElementById('mcp-btn').addEventListener('click', () => { closeDrawer(); openMcp({ user, onAttach: file => { showChat(); chat.attachments.addStoredFile(file); } }); });
 document.getElementById('activity-btn').addEventListener('click', () => {
   closeDrawer();
@@ -618,14 +616,10 @@ function openTools() {
   closeDrawer();
   const entries = [
     ['Create', 'artifacts-btn', 'Documents & boards', 'Write, sketch, or work with a spreadsheet'],
-    ['Create', 'meetings-btn', 'Meetings', 'Capture a meeting and turn it into next steps'],
-    ['Organize', 'plan-btn', 'Plans', 'Set goals and track the next step'],
-    ['Organize', 'captures-btn', 'Quick notes', 'Save an idea for later'],
     ['Organize', 'knowledge-btn', 'Reference documents', 'Give your chats useful sources'],
     ['Automate', 'jobs-btn', 'Scheduled tasks', 'Run useful work on a schedule'],
     ['Automate', 'activity-btn', 'Activity', 'See what Harness has been doing'],
     ['Connect', 'mcp-btn', 'Integrations', 'Connect apps, browse skills and manage requests'],
-    ['Develop', 'ship-btn', 'Publish changes', 'Review code before sharing it'],
   ];
   const search = h('input', {type:'search', placeholder:'Find a tool…', 'aria-label':'Search tools'});
   const list = h('div', {class:'tool-directory'});
@@ -657,7 +651,7 @@ document.getElementById('create-menu').addEventListener('click',()=>{
     h('button',{class:'btn',text:'New chat',onclick:()=>{modal.close();projectSelect.value='';newChatButton.click();}}),
     h('button',{class:'btn',text:'New project',onclick:()=>{modal.close();closeDrawer();openProjects({onOpenConversation:openConversationById,defaultModel:chat.defaultModel,createNew:true});}}))});
 });
-const railFeatures=[['artifacts','Artifacts','M4 4h12v16H4zM8 8h4M8 12h4M19 7v13'],['meetings','Meetings','M3 6h12v12H3zM15 10l6-4v12l-6-4'],['plan','Plans','M5 5h14v16H5zM9 3h6v4H9zM8 12h8M8 16h6'],['captures','Quick notes','M5 3h14v18H5zM8 8h8M8 12h8M8 16h4'],['knowledge','Knowledge','M3 5h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 7v15'],['jobs','Scheduled tasks','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'],['activity','Activity','M3 12h4l3-7 4 14 3-7h4'],['mcp','Integrations','M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'],['ship','Publish changes','M12 16V3M7 8l5-5 5 5M4 14v7h16v-7']];
+const railFeatures=[['artifacts','Artifacts','M4 4h12v16H4zM8 8h4M8 12h4M19 7v13'],['knowledge','Knowledge','M3 5h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 7v15'],['jobs','Scheduled tasks','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'],['activity','Activity','M3 12h4l3-7 4 14 3-7h4'],['mcp','Integrations','M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'],];
 for(const [id,title,path] of railFeatures){
   const button=h('button',{class:'rail-button',type:'button','aria-label':title,title,onclick:()=>document.getElementById(id+'-btn').click()});
   button.innerHTML=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;

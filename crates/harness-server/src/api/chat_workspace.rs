@@ -11,6 +11,7 @@ use crate::{AppState, auth::AuthUser, db, error::{ApiError, ApiResult}, projects
 async fn context(st: &AppState, u: &AuthUser, conversation: Uuid) -> ApiResult<Context> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
     let chat = store::get_conversation(&mut tx, conversation).await?;
+    if chat.owner_id != u.user.id { return Err(ApiError::Forbidden("Shared project membership permits chat collaboration, not workspace execution.".into())); }
     let id = chat.project_id.ok_or_else(|| ApiError::Conflict("Open a project chat to use workspace files and terminals.".into()))?;
     let ctx = projects::execution::resolve(&mut tx, id).await?;
     tx.commit().await?;

@@ -91,6 +91,8 @@ fn routes(state: &AppState) -> Router<AppState> {
         .route("/v1/projects/{id}/conversations", get(projects::conversations))
         .route("/v1/projects/{id}/map", get(projects::map).patch(projects::edit_map))
         .route("/v1/projects/{id}/impact", get(projects::impact))
+        .route("/v1/projects/{id}/members", get(crate::project_sharing::members).post(crate::project_sharing::grant))
+        .route("/v1/projects/{id}/members/{member}", delete(crate::project_sharing::revoke))
         .route(
             "/v1/conversations/{id}",
             get(chat::get_conversation).patch(chat::patch_conversation).delete(chat::delete_conversation),
@@ -125,6 +127,8 @@ fn routes(state: &AppState) -> Router<AppState> {
         .route("/v1/sandbox/egress/log", get(sandbox::egress_log))
         .route("/v1/me/secrets", get(sandbox::list_secrets))
         .route("/v1/me/secrets/{name}", axum::routing::put(sandbox::put_secret).delete(sandbox::delete_secret))
+        .route("/v1/integration-scopes", get(crate::integration_scopes::list))
+        .route("/v1/integration-scopes/{kind}/{id}", get(crate::integration_scopes::get).put(crate::integration_scopes::put))
         .route("/v1/mcp/servers", get(sandbox::list_mcp).post(sandbox::create_mcp))
         .route("/v1/mcp/servers/{id}", patch(sandbox::patch_mcp).delete(sandbox::delete_mcp))
         .route("/v1/mcp/servers/{id}/refresh", post(sandbox::refresh_mcp))
@@ -203,6 +207,7 @@ fn routes(state: &AppState) -> Router<AppState> {
         .route("/v1/admin/groups/{id}/members", put(sharing::admin_set_members))
         .route("/v1/grants", get(sharing::list_grants).post(sharing::create_grant))
         .route("/v1/grants/{id}", delete(sharing::delete_grant));
+    r = r.route("/v1/conversations/{id}/mode", get(crate::chat_mode::get).put(crate::chat_mode::put));
     r = autonomy_routes(r);
     // /ship: prepare + publish a PR from a connected workspace, monitor 7 days
     r = r.route("/v1/ship", get(ship::list).post(ship::create))

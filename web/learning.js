@@ -1,3 +1,4 @@
+import { openIntegrationScope } from './integration-scopes.js';
 // Memory, skills and "Learned" cards: the screens for the learning loop,
 // the inline cards in a chat, and the per-user live events stream.
 
@@ -301,6 +302,7 @@ export function openLearning({ onChanged, page = false } = {}) {
       h('div', { class: 'skill-detail-head' },
         h('button', { class: 'link-btn', type: 'button', text: '‹ All skills', onclick: () => show('skills') }),
         h('div', { class: 'row-actions' },
+          h('button', { class: 'btn small', type: 'button', text: 'Projects', onclick: () => openIntegrationScope('skill', s.id, s.name) }),
           h('button', { class: 'btn small', type: 'button', text: 'Edit', onclick: () => skillEditor(d) }),
           h('button', { class: 'btn small', type: 'button', text: s.pinned ? 'Unpin' : 'Pin', onclick: () => patchSkill({ pinned: !s.pinned }) }),
           h('button', { class: 'btn small', type: 'button', text: s.locked ? 'Unlock' : 'Lock', onclick: () => patchSkill({ locked: !s.locked }) }),

@@ -374,3 +374,28 @@ async fn session_recall_is_tenant_private_bounded_and_tainted() {
     let result=call(&db,&mut run,"session_search",json!({"query":"recallneedle"})).await.unwrap();
     let body:serde_json::Value=serde_json::from_str(&result.text).unwrap();assert!(body["results"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn project_skill_scope_filters_autoload_list_read_and_manage() {
+    let db=need_db!(); let owner=user(&db).await; let conv=conversation(&db,owner).await;
+    let mut run=rl(owner,conv,false);
+    call(&db,&mut run,"skill_manage",json!({"action":"create","name":"scoped-procedure","description":"Scoped private procedure","content":"secret scope body"})).await.unwrap();
+    let mut tx=db::tenant_tx(&db,owner).await.unwrap();
+    let project=crate::projects::create(&mut tx,owner,crate::projects::Create{name:"Scoped".into(),kind:"sandbox".into(),agent_session_id:None}).await.unwrap();
+    let skill=skills::get_by_name(&mut tx,"scoped-procedure").await.unwrap().unwrap();
+    sqlx::query("INSERT INTO integration_scopes(owner_id,kind,resource_id,all_projects,project_ids) VALUES($1,'skill',$2,false,$3)")
+        .bind(owner).bind(skill.id).bind(vec![project.id]).execute(&mut *tx).await.unwrap();
+    let (section,_,_)=super::skills_section(&mut tx,"scoped procedure",2000,conv).await.unwrap();assert!(section.is_empty());
+    tx.commit().await.unwrap();
+    let result=call(&db,&mut run,"skills_list",json!({})).await.unwrap();assert!(!result.text.contains("scoped-procedure"));
+    assert!(call(&db,&mut run,"skill_view",json!({"name":"scoped-procedure"})).await.is_err());
+    assert!(call(&db,&mut run,"skill_manage",json!({"action":"edit","name":"scoped-procedure","content":"changed"})).await.is_err());
+    let mut tx=db::tenant_tx(&db,owner).await.unwrap();
+    sqlx::query("UPDATE conversations SET project_id=$1 WHERE id=$2").bind(project.id).bind(conv).execute(&mut *tx).await.unwrap();
+    let (section,_,_)=super::skills_section(&mut tx,"scoped procedure",2000,conv).await.unwrap();assert!(section.contains("scoped-procedure"));tx.commit().await.unwrap();
+    assert!(call(&db,&mut run,"skill_view",json!({"name":"scoped-procedure"})).await.unwrap().text.contains("secret scope body"));
+    let mut tx=db::tenant_tx(&db,owner).await.unwrap();
+    sqlx::query("UPDATE integration_scopes SET project_ids=$1 WHERE resource_id=$2").bind(vec![Uuid::now_v7()]).bind(skill.id).execute(&mut *tx).await.unwrap();tx.commit().await.unwrap();
+    // Having viewed a skill earlier in the run does not authorize it after reassignment.
+    assert!(call(&db,&mut run,"skill_manage",json!({"action":"edit","name":"scoped-procedure","content":"changed"})).await.is_err());
+}

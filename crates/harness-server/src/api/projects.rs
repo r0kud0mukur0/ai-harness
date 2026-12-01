@@ -12,7 +12,12 @@ async fn sandbox_capability(st:&AppState,u:&AuthUser)->Value {
     json!({"available":available,"reason":if available {None} else {Some("Private VM tools are not enabled for this account on this server.")}})
 }
 async fn value(st:&AppState,u:&AuthUser,p:&projects::Project)->Value {
-    let (state,reason)=if p.archived {("archived",Some("Restore this project to start work.".to_string()))}
+    let access=match db::tenant_tx(&st.db,u.user.id).await {
+        Ok(mut tx)=>{let access=crate::project_sharing::access(&mut tx,p.id,u.user.id).await.ok();let _=tx.commit().await;access},
+        Err(_)=>None,
+    };
+    let (state,reason)=if access.as_ref().is_some_and(|a| !a.can_execute) {("chat_only",Some("Shared members can chat. Workspace execution and private integrations remain with the project owner.".into()))}
+    else if p.archived {("archived",Some("Restore this project to start work.".to_string()))}
     else if p.kind=="sandbox" {
         let capability=sandbox_capability(st,u).await;
         if capability["available"]==true {("ready",None)} else {("unavailable",capability["reason"].as_str().map(str::to_string))}
@@ -23,7 +28,7 @@ async fn value(st:&AppState,u:&AuthUser,p:&projects::Project)->Value {
         };
         match source {Ok(Some(s)) if st.agents.online(s.id)=>("ready",None),Ok(Some(_))=>("offline",Some("Connect the existing workspace agent to run tools.".into())),_=>("unavailable",Some("The original agent workspace is no longer available.".into()))}
     };
-    let mut value=json!(p);value["execution"]=json!({"state":state,"reason":reason});value
+    let mut value=json!(p);value["execution"]=json!({"state":state,"reason":reason});value["access"]=json!(access);value
 }
 async fn map_value(st:&AppState,u:&AuthUser,map:projects::Map)->Value {
     let project=value(st,u,&map.project).await;json!({"project":project,"nodes":map.nodes,"edges":map.edges,"complete":false})

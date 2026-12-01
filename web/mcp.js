@@ -1,3 +1,4 @@
+import { openIntegrationScope } from './integration-scopes.js';
 import { request, getToken, uploadFile, downloadFile } from './api.js';
 import { h, openModal } from './ui.js';
 import { fields, choices, initialDraft, answerContent, safeRequestURL, isPending } from './mcp-forms.js';
@@ -112,6 +113,7 @@ export function openMcp({ user, onAttach, initial = 'Input requests' } = {}) {
         item.append(h('div', {}, h('h3', { text: row.name }), note(`${row.scope} · ${row.transport} · ${row.enabled ? 'Enabled' : 'Disabled'} · ${row.tools?.length || 0} tools`), row.last_error ? note('Connection error. Refresh or inspect configuration.') : null,
           actions(s.button('Refresh', async () => { await s.call(`/v1/mcp/servers/${row.id}/refresh`, { method: 'POST' }); await list(current); }),
             editable ? s.button(row.enabled ? 'Disable' : 'Enable', async () => { await s.call(`/v1/mcp/servers/${row.id}`, { method: 'PATCH', body: { enabled: !row.enabled } }); await list(current); }) : null,
+            row.scope === 'mine' ? s.button('Projects', () => openIntegrationScope('mcp', row.id, row.name)) : null,
             editable ? s.button('Configuration', () => { const detail = surface(row.name); detail.body.append(note('Configuration is visible only to its owner and administrators.'), pre({ transport: row.transport, url: row.url, command: row.command, header_names: row.headers })); }) : null,
             editable ? s.button('Delete…', () => confirmDelete('Delete connector?', row.name, async () => { await s.call(`/v1/mcp/servers/${row.id}`, { method: 'DELETE' }); await list(current); })) : null)));
       }

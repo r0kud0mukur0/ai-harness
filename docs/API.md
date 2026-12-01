@@ -619,7 +619,7 @@ Every endpoint below requires the existing device-session bearer token and uses 
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/v1/plan` | `{profile, items}` including archived items; items include literal `criteria_total` and `criteria_passed` counts |
+| GET | `/v1/plan` | `{profile, items}` for personal goals only, including archived; `?project_id=<UUID>` selects one accessible project. Items include literal `criteria_total` and `criteria_passed` counts. `/v1/plan/export` retains all personal and project goals |
 | PUT | `/v1/plan/profile` | `{mission, values, current_situation, desired_state, constraints, include_in_chat}` replaces the profile; omitted strings become empty and omitted opt-in becomes false |
 | POST | `/v1/plan/items` | `item_input`; returns 201 item |
 | PATCH | `/v1/plan/items/{id}` | Partial `item_input`; returns item |
@@ -1066,3 +1066,13 @@ harness-cli activity list --source meeting --status completed --limit 20 --json
 harness-cli activity recap --month 2026-11 --tz Asia/Kuwait
 harness-cli activity export --month 2026-11 --out harness-recap-2026-11.json
 ```
+
+### Project assignments for skills and connectors
+
+`GET /v1/integration-scopes` returns `{data:[{kind,resource_id,all_projects,project_ids}]}` for the current account. Missing entries mean all projects (including personal chats).
+
+`GET /v1/integration-scopes/{kind}/{id}` and `PUT` the same path read/replace one assignment. `kind` is `skill` or `mcp`; `id` is the skill/connector UUID. Request and response: `{ "all_projects": false, "project_ids": ["project-uuid"] }`. Choose `all_projects:true` with an empty array, or 1–200 accessible, nonarchived projects. Duplicate IDs are normalized. Only the integration owner can configure its assignment; sharing a project does not share personal credentials or integration settings. A global administrator-provided connector retains its global availability.
+
+Assignments are enforced during skill selection, listing, reading and editing, and MCP tool discovery, invocation and built-in reads. A selected-project assignment is unavailable in personal chats. Runtime checks use the conversation's current project, so reassignment takes effect for subsequent calls even in an existing run. Restricting a connector also cancels its active calls. Already supplied model context cannot be recalled; start a new chat when removing previously supplied sensitive context.
+
+Project goals: `harness-cli plan list --project PROJECT_ID` lists one project; without `--project` it lists personal goals. `plan create` and `plan update` accept `--project PROJECT_ID` (or `project_id` in JSON). `--clear project_id` moves an item to personal goals when its hierarchy permits it. `plan export` includes all scopes; deletion previews include descendant goals from the full export.

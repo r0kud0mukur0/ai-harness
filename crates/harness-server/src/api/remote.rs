@@ -44,7 +44,31 @@ pub async fn events(State(st): State<AppState>, u: AuthUser) -> ApiResult<Respon
         kind: "hello",
         data: json!({ "active_runs": runs, "approvals": st.approvals.pending_for(owner), "agents_online": online }),
     };
-    let s = st.events.stream(owner, hello).map(|e| Ok::<_, Infallible>(Event::default().event(e.kind).data(e.data.to_string())));
+    let shared_state=st.clone();
+    let shared=async_stream::stream! {
+        let mut timer=tokio::time::interval(std::time::Duration::from_secs(5));
+        let mut had_sharing=false;
+        let mut previous=std::collections::HashMap::new();
+        loop {
+            timer.tick().await;
+            let mut tx=match db::tenant_tx(&shared_state.db,owner).await {Ok(tx)=>tx,Err(_)=>continue};
+            let has_sharing=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM project_members)").fetch_one(&mut *tx).await.unwrap_or(false);
+            let rows=sqlx::query_as::<_,(Uuid,chrono::DateTime<chrono::Utc>,Option<Uuid>)>("SELECT c.id,c.updated_at,(SELECT r.id FROM runs r WHERE r.conversation_id=c.id AND r.status IN ('queued','running') ORDER BY r.started_at DESC LIMIT 1) FROM conversations c WHERE c.deleted_at IS NULL AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=c.project_id) ORDER BY c.updated_at DESC LIMIT 200").fetch_all(&mut *tx).await.unwrap_or_default();
+            let _=tx.commit().await;
+            let mut current=std::collections::HashMap::new();
+            for (conversation,updated,run) in rows {
+                if previous.get(&conversation)!=Some(&(updated,run)) {
+                    yield UserEvent{kind:"conversation.updated",data:json!({"conversation_id":conversation})};
+                    if let Some(run)=run {yield UserEvent{kind:"run.started",data:json!({"conversation_id":conversation,"run_id":run})};}
+                }
+                current.insert(conversation,(updated,run));
+            }
+            previous=current;
+            if has_sharing || had_sharing {yield UserEvent{kind:"resync",data:json!({})};}
+            had_sharing=has_sharing;
+        }
+    };
+    let s = futures::stream::select(st.events.stream(owner, hello),shared).map(|e| Ok::<_, Infallible>(Event::default().event(e.kind).data(e.data.to_string())));
     Ok(Sse::new(s).keep_alive(keep_alive()).into_response())
 }
 
@@ -52,17 +76,9 @@ pub async fn events(State(st): State<AppState>, u: AuthUser) -> ApiResult<Respon
 /// work started elsewhere. Finished runs are not listed.
 pub async fn list_runs(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Value>> {
     let owner = u.user.id;
-    let active = st.runs.active_for(owner);
     let mut tx = db::tenant_tx(&st.db, owner).await?;
-    let mut data = Vec::with_capacity(active.len());
-    for (run_id, conversation_id) in active {
-        let title: Option<String> = sqlx::query_scalar::<_, Option<String>>("SELECT title FROM conversations WHERE id = $1")
-            .bind(conversation_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
-        data.push(json!({ "run_id": run_id, "conversation_id": conversation_id, "title": title }));
-    }
+    let rows:Vec<(Uuid,Uuid,Option<String>)>=sqlx::query_as("SELECT r.id,r.conversation_id,c.title FROM runs r JOIN conversations c ON c.id=r.conversation_id WHERE r.status IN ('queued','running') AND c.deleted_at IS NULL ORDER BY r.started_at DESC LIMIT 200").fetch_all(&mut *tx).await?;
+    let data:Vec<Value>=rows.into_iter().map(|(run_id,conversation_id,title)|json!({"run_id":run_id,"conversation_id":conversation_id,"title":title})).collect();
     tx.commit().await?;
     Ok(Json(json!({ "data": data })))
 }

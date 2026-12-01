@@ -155,7 +155,7 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
         transcript_text.push_str(&m.content);
         transcript_text.push(' ');
     }
-    let relevant = skills::ranked(&mut tx, &transcript_text.chars().take(4000).collect::<String>(), 4).await?;
+    let relevant = skills::ranked(&mut tx, &transcript_text.chars().take(4000).collect::<String>(), 4, conversation_id).await?;
     let mut shown_skills = Vec::new();
     let mut skills_text = String::new();
     for (s, _) in &relevant {
@@ -167,7 +167,12 @@ async fn review_inner(state: &AppState, owner: Uuid, conversation_id: Uuid) -> a
         skills_text.push_str(&format!("\n### Skill {} (category {})\n{}\n", s.name, s.category, clip(&skills::render_skill_md(&snap), 8000)));
         shown_skills.push(s.name.clone());
     }
-    let index: Vec<String> = skills::list(&mut tx, false).await?.iter().map(|s| format!("- {}: {}", s.name, clip(&s.description, 100))).collect();
+    let mut index = Vec::new();
+    for skill in skills::list(&mut tx, false).await? {
+        if crate::integration_scopes::allowed(&mut tx, "skill", skill.id, conversation_id).await? {
+            index.push(format!("- {}: {}", skill.name, clip(&skill.description, 100)));
+        }
+    }
     tx.commit().await?;
 
     // Transcript: the latest 24 messages, user/assistant text, tool names noted.

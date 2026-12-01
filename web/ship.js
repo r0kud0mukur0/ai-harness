@@ -6,18 +6,17 @@ const when = value => value ? new Date(value).toLocaleString() : '';
 const field = (title, input) => h('label', { class: 'field' }, h('span', { text: title }), input);
 const busyStatus = row => ['preparing', 'publishing'].includes(row.status);
 
-export function openShip() {
+export function openShip({ conversationId } = {}) {
   let selected = null, closed = false, timer, version = 0;
   let dirty = () => false, saveDraft = async () => null;
   const controller = new AbortController();
   const canLeave = () => !dirty() || confirmUnsaved(async () => !!(await saveDraft()));
-  const modal = openModal({ page: true, title: 'Publish changes', wide: true, beforeClose: canLeave, onClose: () => {
-    closed = true; version++; clearTimeout(timer); controller.abort();
-  } });
+  const dispose = () => { closed = true; version++; clearTimeout(timer); controller.abort(); };
+  const modal = openModal({ title: 'Publish changes', wide: true, beforeClose: canLeave, onClose: dispose });
   const listSection = h('section', { class: 'settings-section' });
   const detailSection = h('section', { class: 'settings-section' });
   const connection = h('div', { role: 'status' });
-  modal.body.append(h('p', { class: 'muted', text: 'Prepare changes from a connected workspace, review the saved text, then publish a pull request. Commands run in that workspace.' }), listSection, detailSection, connection);
+  modal.body.append(h('p', { class: 'muted', text: 'Prepare changes from this chat’s connected workspace, review them, then publish a pull request. This includes all changes in that working tree, including other chats’ work.' }), listSection, detailSection, connection);
   const call = (path, options = {}) => request(path, { ...options, signal: controller.signal });
   const failure = (error, fallback) => { if (!closed && error.name !== 'AbortError') toast(error.message || fallback); };
 
@@ -26,7 +25,10 @@ export function openShip() {
     listSection.replaceChildren(h('p', { class: 'muted', text: 'Loading requests…' }));
     try {
       const [ships, sessions] = await Promise.all([call('/v1/ship'), call('/v1/agent/sessions')]);
-      if (!closed) renderList(ships.data || [], sessions.data || []);
+      if (!closed) {
+        const scoped = (sessions.data || []).filter(s => !conversationId || s.conversation_id === conversationId);
+        renderList((ships.data || []).filter(row => !conversationId || scoped.some(s => s.id === row.session_id)), scoped);
+      }
     } catch (error) {
       if (!closed && error.name !== 'AbortError') listSection.replaceChildren(h('p', { role: 'alert', text: error.message }), h('button', { class: 'btn', type: 'button', text: 'Retry', onclick: load }));
     }
@@ -40,7 +42,7 @@ export function openShip() {
       h('button', { class: 'btn', type: 'button', text: 'Review request', 'aria-label': `Review ${row.title || 'untitled request'}`, onclick: () => openDetail(row.id) }),
     ));
     const form = h('form');
-    if (!sessions.length) form.append(h('p', { class: 'muted', text: 'No workspace is connected. Connect Harness to the repository on your VM or another chosen computer first.' }));
+    if (!sessions.length) form.append(h('p', { class: 'muted', text: 'No publishing agent is connected to this chat. Connect a workspace agent to this conversation to prepare a pull request. VM sandbox files alone do not provide publishing yet.' }));
     else {
       const workspace = h('select', {}, ...sessions.map(s => h('option', { value: s.id, text: `${s.host} — ${s.cwd}${s.online ? '' : ' (offline)'}` })));
       const base = h('input', { type: 'text', placeholder: 'Default branch', autocomplete: 'off' });

@@ -54,6 +54,19 @@ pub enum Projects {
         id: Uuid,
         #[arg(long)] model: Option<String>,
     },
+    /// List project members and chat visibility
+    Members { id: Uuid },
+    /// Share with an existing Harness account (updates an existing grant)
+    Share {
+        id: Uuid,
+        email: String,
+        /// Share every current and future project chat
+        #[arg(long, conflicts_with="chat", required_unless_present="chat")] all: bool,
+        /// Share only these chats; repeat for multiple chats
+        #[arg(long, required_unless_present="all")] chat: Vec<Uuid>,
+    },
+    /// Remove a member's project access
+    Unshare { id: Uuid, member: Uuid },
     /// Show the project map
     Map { id: Uuid },
     /// Apply a map edit from a JSON file
@@ -199,6 +212,23 @@ fn print_map(v: &Value) {
 
 pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
     match command {
+        Projects::Members { id } => {
+            let v=client.get(&format!("/v1/projects/{id}/members")).await?;
+            if json {println!("{}",serde_json::to_string_pretty(&v)?);} else {
+                if let Some(members)=v["data"].as_array() {
+                    if members.is_empty(){println!("This project is private.");}
+                    for m in members {println!("{}  {}  {}  {}",s(m,"user_id"),s(m,"name"),s(m,"email"),s(m,"visibility"));}
+                }
+            }
+        },
+        Projects::Share { id,email,all,chat } => {
+            let v=client.post(&format!("/v1/projects/{id}/members"),&json!({"email":email,"visibility":if all{"all"}else{"selected"},"conversation_ids":chat})).await?;
+            if json {println!("{}",serde_json::to_string_pretty(&v)?);} else {println!("Project shared. Members can collaborate in the shared chats; workspace execution stays with the owner.");}
+        },
+        Projects::Unshare { id,member } => {
+            let v=client.delete(&format!("/v1/projects/{id}/members/{member}"),None).await?;
+            if json {println!("{}",serde_json::to_string_pretty(&v)?);} else {println!("Project access removed.");}
+        },
         Projects::List {
             archived,
             before,

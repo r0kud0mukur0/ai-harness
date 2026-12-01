@@ -45,6 +45,7 @@ pub async fn create_share(
     headers: HeaderMap,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    crate::project_sharing::conversation_owner(&mut tx,id,u.user.id).await?;
     let (s, created) = sharing::upsert_share(&mut tx, u.user.id, id).await?;
     tx.commit().await?;
     let code = if created { StatusCode::CREATED } else { StatusCode::OK };

@@ -51,6 +51,7 @@ impl Default for Profile {
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct Item {
+    pub project_id: Option<Uuid>,
     pub id: Uuid,
     pub kind: String,
     pub title: String,
@@ -68,7 +69,7 @@ pub struct Item {
     pub updated_at: DateTime<Utc>,
 }
 
-const ITEM_COLS: &str = "id, kind, title, current_state, desired_state, actual_value, target_value, unit, due_date, status, parent_id, include_in_chat, revision, created_at, updated_at";
+const ITEM_COLS: &str = "project_id, id, kind, title, current_state, desired_state, actual_value, target_value, unit, due_date, status, parent_id, include_in_chat, revision, created_at, updated_at";
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct Criterion {
@@ -170,6 +171,7 @@ pub async fn save_profile(
 #[derive(Debug, Clone, serde::Deserialize, Serialize)]
 #[serde(default)]
 pub struct ItemInput {
+    pub project_id: Option<Uuid>,
     pub kind: String,
     pub title: String,
     pub current_state: String,
@@ -186,6 +188,7 @@ pub struct ItemInput {
 impl Default for ItemInput {
     fn default() -> Self {
         Self {
+            project_id: None,
             kind: "goal".into(),
             title: String::new(),
             current_state: String::new(),
@@ -204,6 +207,7 @@ impl Default for ItemInput {
 impl ItemInput {
     pub fn from_item(item: &Item) -> Self {
         Self {
+            project_id: item.project_id,
             kind: item.kind.clone(),
             title: item.title.clone(),
             current_state: item.current_state.clone(),
@@ -266,6 +270,15 @@ async fn check_parent(tx: &mut db::Tx, id: Uuid, parent: Option<Uuid>) -> anyhow
     Ok(())
 }
 
+async fn check_project(tx:&mut db::Tx, project:Option<Uuid>, parent:Option<Uuid>)->anyhow::Result<()> {
+    if let Some(id)=project {
+        let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND owner_id=nullif(current_setting('harness.user_id',true),'')::uuid)").bind(id).fetch_one(&mut **tx).await?;
+        if !allowed {bail!("Project is unavailable or you do not own it");}
+    }
+    if let Some(id)=parent {if get_item(tx,id).await?.project_id != project {bail!("Parent goal must belong to the same project");}}
+    Ok(())
+}
+
 pub async fn create_item(tx: &mut db::Tx, owner: Uuid, mut input: ItemInput) -> anyhow::Result<Item> {
     lock_plan(tx).await?;
     input.validate()?;
@@ -275,9 +288,10 @@ pub async fn create_item(tx: &mut db::Tx, owner: Uuid, mut input: ItemInput) -> 
     }
     let id = db::new_id();
     check_parent(tx, id, input.parent_id).await?;
+    check_project(tx, input.project_id, input.parent_id).await?;
     Ok(sqlx::query_as(&format!(
-        "INSERT INTO lifeos_items (id, owner_id, kind, title, current_state, desired_state, actual_value, target_value, unit, due_date, status, parent_id, include_in_chat)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING {ITEM_COLS}"
+        "INSERT INTO lifeos_items (id, owner_id, kind, title, current_state, desired_state, actual_value, target_value, unit, due_date, status, parent_id, include_in_chat, project_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING {ITEM_COLS}"
     ))
     .bind(id)
     .bind(owner)
@@ -292,6 +306,7 @@ pub async fn create_item(tx: &mut db::Tx, owner: Uuid, mut input: ItemInput) -> 
     .bind(&input.status)
     .bind(input.parent_id)
     .bind(input.include_in_chat)
+    .bind(input.project_id)
     .fetch_one(&mut **tx)
     .await?)
 }
@@ -314,7 +329,12 @@ pub async fn update_item(tx: &mut db::Tx, id: Uuid, mut input: ItemInput) -> any
     input.validate()?;
     let old = get_item(tx, id).await?;
     check_parent(tx, id, input.parent_id).await?;
-    let content_changed = old.kind != input.kind
+    check_project(tx, input.project_id, input.parent_id).await?;
+    if old.project_id != input.project_id {
+        let children:i64=sqlx::query_scalar("SELECT count(*) FROM lifeos_items WHERE parent_id=$1").bind(id).fetch_one(&mut **tx).await?;
+        if children>0 {bail!("Move child goals before moving their parent to another project");}
+    }
+    let content_changed = old.project_id != input.project_id || old.kind != input.kind
         || old.title != input.title
         || old.current_state != input.current_state
         || old.desired_state != input.desired_state
@@ -325,7 +345,7 @@ pub async fn update_item(tx: &mut db::Tx, id: Uuid, mut input: ItemInput) -> any
     let item = sqlx::query_as(&format!(
         "UPDATE lifeos_items SET kind = $2, title = $3, current_state = $4, desired_state = $5,
              actual_value = $6, target_value = $7, unit = $8, due_date = $9, status = $10,
-             parent_id = $11, include_in_chat = $12, revision = revision + $13::int, updated_at = now()
+             parent_id = $11, include_in_chat = $12, project_id = $14, revision = revision + $13::int, updated_at = now()
          WHERE id = $1 RETURNING {ITEM_COLS}"
     ))
     .bind(id)
@@ -341,6 +361,7 @@ pub async fn update_item(tx: &mut db::Tx, id: Uuid, mut input: ItemInput) -> any
     .bind(input.parent_id)
     .bind(input.include_in_chat)
     .bind(if content_changed { 1 } else { 0 })
+    .bind(input.project_id)
     .fetch_one(&mut **tx)
     .await?;
     if content_changed {
@@ -576,13 +597,14 @@ pub async fn lock_plan(tx: &mut db::Tx) -> sqlx::Result<()> {
 
 /// Add only explicitly selected, verbatim plan fields to the frozen run prompt.
 /// Returns whether private-boundary text was introduced into the context.
-pub async fn prepare(db: &sqlx::PgPool, owner: Uuid, history: &mut Vec<ChatMessage>) -> bool {
+pub async fn prepare(db: &sqlx::PgPool, owner: Uuid, project: Option<Uuid>, history: &mut Vec<ChatMessage>) -> bool {
     let result: anyhow::Result<bool> = async {
         let mut tx = db::tenant_tx(db, owner).await?;
         let profile = profile(&mut tx).await?;
         let selected = sqlx::query_as::<_, Item>(&format!(
-            "SELECT {ITEM_COLS} FROM lifeos_items WHERE include_in_chat AND status <> 'archived' ORDER BY coalesce(due_date, DATE '9999-12-31'), created_at LIMIT 20"
+            "SELECT {ITEM_COLS} FROM lifeos_items WHERE include_in_chat AND project_id IS NOT DISTINCT FROM $1 AND status <> 'archived' ORDER BY coalesce(due_date, DATE '9999-12-31'), created_at LIMIT 20"
         ))
+        .bind(project)
         .fetch_all(&mut *tx)
         .await?;
         let mut criteria = std::collections::HashMap::new();
@@ -702,7 +724,7 @@ pub fn definitions() -> Value {
     }])
 }
 
-pub async fn run_read(db: &sqlx::PgPool, owner: Uuid, args: &str) -> anyhow::Result<String> {
+pub async fn run_read(db: &sqlx::PgPool, owner: Uuid, project: Option<Uuid>, args: &str) -> anyhow::Result<String> {
     let args: Value = if args.trim().is_empty() { json!({}) } else { serde_json::from_str(args).context("tool arguments are not valid JSON")? };
     let limit = args["limit"].as_i64().unwrap_or(10).clamp(1, 30);
     let mut tx = db::tenant_tx(db, owner).await?;
@@ -710,7 +732,7 @@ pub async fn run_read(db: &sqlx::PgPool, owner: Uuid, args: &str) -> anyhow::Res
         "plan" => {
             let profile = profile(&mut tx).await?;
             let items = list_items(&mut tx, false).await?;
-            let data: Vec<Value> = items.into_iter().filter(|item| item.include_in_chat).take(limit as usize).map(|item| {
+            let data: Vec<Value> = items.into_iter().filter(|item| item.include_in_chat && item.project_id == project).take(limit as usize).map(|item| {
                 json!({ "id": item.id, "kind": item.kind, "title": item.title, "status": item.status,
                     "current_state": item.current_state.chars().take(300).collect::<String>(),
                     "desired_state": item.desired_state.chars().take(300).collect::<String>(),
@@ -721,7 +743,8 @@ pub async fn run_read(db: &sqlx::PgPool, owner: Uuid, args: &str) -> anyhow::Res
         }
         "criteria" => {
             let id: Uuid = args["item_id"].as_str().context("item_id is required for criteria")?.parse().context("item_id must be a UUID")?;
-            if !get_item(&mut tx, id).await?.include_in_chat { bail!("this item is not opted in for chat context"); }
+            let item=get_item(&mut tx,id).await?;
+            if !item.include_in_chat || item.project_id != project { bail!("this item is not opted in for chat context"); }
             let criteria = list_criteria(&mut tx, id).await?;
             json!(criteria.into_iter().take(limit as usize).map(|c| json!({
                 "id": c.id, "item_id": c.item_id, "kind": c.kind, "text": c.text, "status": c.status,

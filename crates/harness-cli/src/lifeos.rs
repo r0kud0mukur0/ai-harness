@@ -46,11 +46,13 @@ pub struct ItemFields {
     /// Calendar date YYYY-MM-DD.
     #[arg(long)] due_date: Option<String>,
     #[arg(long)] parent_id: Option<String>,
+    /// Bind this goal to one coding project.
+    #[arg(long)] project: Option<uuid::Uuid>,
     #[arg(long, value_parser=["active","in_progress","completed","archived"])] status: Option<String>,
     /// Explicit opt-in; omitted on create means false.
     #[arg(long, action=clap::ArgAction::Set)] include_in_chat: Option<bool>,
     /// Repeat to clear a nullable field. Never coerces unknown measurements to zero.
-    #[arg(long, value_parser=["actual_value","target_value","due_date","parent_id"])] clear: Vec<String>,
+    #[arg(long, value_parser=["actual_value","target_value","due_date","parent_id","project_id"])] clear: Vec<String>,
 }
 impl ItemFields {
     fn body(&self) -> anyhow::Result<Value> {
@@ -61,6 +63,7 @@ impl ItemFields {
         for (key,value) in [("actual_value",self.actual_value),("target_value",self.target_value)] {
             if let Some(v)=value { if !v.is_finite() { bail!("{key} must be finite"); } b[key]=json!(v); }
         }
+        if let Some(v)=self.project {b["project_id"]=json!(v);}
         if let Some(v)=self.include_in_chat { b["include_in_chat"]=json!(v); }
         for key in &self.clear { if b.get(key).is_some_and(|v| !v.is_null()) { bail!("{key}: cannot set and clear together"); } b[key]=Value::Null; }
         Ok(b)
@@ -76,8 +79,8 @@ pub enum Profile {
 #[derive(Subcommand)]
 pub enum Plan {
     #[command(subcommand)] Profile(Profile),
-    /// List profile and all items, including archived, literal measurements and criteria counts.
-    List,
+    /// List personal goals, or goals in one project, including archived items.
+    List { #[arg(long)] project: Option<uuid::Uuid> },
     Create { #[command(flatten)] fields: ItemFields },
     Update { id: String, #[command(flatten)] fields: ItemFields },
     Archive { id: String },
@@ -187,19 +190,19 @@ pub async fn run(c: &Client, command: Command, machine: bool) -> anyhow::Result<
         Command::Plan(cmd) => match cmd {
             Plan::Profile(Profile::Get) => c.get("/v1/plan").await?["profile"].clone(),
             Plan::Profile(Profile::Set{input,yes}) => { let b=body_required(&input)?; confirm("Replace all profile fields? Omitted opt-in is false.",yes)?; mutate(c,Method::PUT,"/v1/plan/profile",Some(&b)).await? },
-            Plan::List => c.get("/v1/plan").await?,
+            Plan::List {project} => c.get(&project.map(|id|format!("/v1/plan?project_id={id}")).unwrap_or_else(||"/v1/plan".into())).await?,
             Plan::Create{fields} => c.post("/v1/plan/items",&fields.body()?).await?,
             Plan::Update{id,fields} => mutate(c,Method::PATCH,&format!("/v1/plan/items/{}",segment(&id)?),Some(&fields.body()?)).await?,
             Plan::Archive{id} => mutate(c,Method::PATCH,&format!("/v1/plan/items/{}",segment(&id)?),Some(&json!({"status":"archived"}))).await?,
             Plan::Delete{id,yes} => {
-                let plan=c.get("/v1/plan").await?;
+                let plan=c.get("/v1/plan/export").await?;
                 let rows=plan["items"].as_array().context("server returned invalid plan")?;
                 let target=rows.iter().find(|r|r["id"].as_str()==Some(&id)).context("plan item not found; use its full ID")?;
                 let mut ids=vec![id.clone()];
                 loop { let before=ids.len(); for r in rows { if r["parent_id"].as_str().is_some_and(|p|ids.iter().any(|i|i==p)) { if let Some(rid)=r["id"].as_str() { if !ids.iter().any(|i|i==rid) { ids.push(rid.into()); } } } } if ids.len()==before { break; } }
                 let descendants:Vec<_>=rows.iter().filter(|r|ids.iter().any(|id|r["id"].as_str()==Some(id))).collect();
                 let names=descendants.iter().map(|r|r["title"].as_str().unwrap_or("Untitled")).collect::<Vec<_>>().join(", ");
-                let criteria:i64=descendants.iter().map(|r|r["criteria_total"].as_i64().unwrap_or(0)).sum();
+                let criteria:usize=descendants.iter().map(|r|r["criteria"].as_array().map(Vec::len).unwrap_or(0)).sum();
                 confirm(&format!("Delete {} and cascade through {} item(s) ({names}) and {criteria} criteria? Archive retains them.",target["title"],ids.len()),yes)?;
                 c.delete(&format!("/v1/plan/items/{}",segment(&id)?),None).await?
             },

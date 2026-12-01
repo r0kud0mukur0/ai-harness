@@ -295,7 +295,7 @@ pub async fn prepare(
         record_context(&mut tx, conversation_id, &rl.taint_reasons, rl.private_context).await?;
         memory::mark_used(&mut tx, &used).await?;
 
-        let (skill_text, loaded, loaded_ids) = skills_section(&mut tx, &query, hub.cfg.skills_budget_tokens).await?;
+        let (skill_text, loaded, loaded_ids) = skills_section(&mut tx, &query, hub.cfg.skills_budget_tokens, conversation_id).await?;
         skills::mark_used(&mut tx, &loaded_ids).await?;
         rl.loaded_skills = loaded.clone();
         rl.viewed_skills.extend(loaded);
@@ -330,8 +330,8 @@ pub async fn prepare(
 }
 
 /// Skill index (most relevant first) plus the full text of the skills that match best.
-async fn skills_section(tx: &mut Tx, query: &str, budget_tokens: usize) -> sqlx::Result<(String, Vec<String>, Vec<Uuid>)> {
-    let ranked = skills::ranked(tx, query, 25).await?;
+async fn skills_section(tx: &mut Tx, query: &str, budget_tokens: usize, conversation_id: Uuid) -> sqlx::Result<(String, Vec<String>, Vec<Uuid>)> {
+    let ranked = skills::ranked(tx, query, 25, conversation_id).await?;
     if ranked.is_empty() {
         return Ok((String::new(), vec![], vec![]));
     }

@@ -340,6 +340,14 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
     let mut setup_error = None;
     let mut params = None;
     let setup = async {
+        let mut privacy_tx=db::tenant_tx(&state.db,spec.owner).await?;
+        let shared=crate::project_sharing::is_shared(&mut privacy_tx,spec.conversation_id).await?;
+        privacy_tx.commit().await?;
+        let planning = {
+            let mut tx=db::tenant_tx(&state.db,spec.owner).await?;
+            let value=crate::chat_mode::planning(&mut tx,spec.conversation_id).await?;
+            tx.commit().await?; value
+        };
         if let Some(ctx)=&spec.project {
             let mut tx=db::tenant_tx(&state.db,spec.owner).await?;
             let current=crate::projects::execution::resolve(&mut tx,ctx.id).await?;
@@ -364,6 +372,7 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
             }
             offer_rag = spec.tools && (!scope.is_empty() || rag.has_knowledge(spec.owner).await);
         }
+        if !shared {
         learn = crate::learning::prepare(
             &state.db,
             &state.learning,
@@ -374,7 +383,7 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
         )
         .await;
         learn.unattended = spec.autonomy.background.is_some();
-        if crate::lifeos::prepare(&state.db, spec.owner, &mut history).await {
+        if crate::lifeos::prepare(&state.db, spec.owner, spec.project.as_ref().map(|p|p.id), &mut history).await {
             learn.private_context = true;
             learn.tainted = true;
             if !learn.taint_reasons.iter().any(|reason| reason == "private-boundary plan context") {
@@ -391,8 +400,9 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
                 learn.enabled = false;
             }
         }
+        }
         mcp_tools = if spec.tools {
-            mcp::run_tools(&state, spec.owner, spec.sandbox).await
+            mcp::run_tools(&state, spec.owner, spec.sandbox, spec.conversation_id).await
         } else {
             Default::default()
         };
@@ -448,6 +458,14 @@ async fn drive(state: AppState, mut spec: RunSpec, run: Arc<RunState>) {
         .await
         {
             run.emit("context.compacted", ev);
+        }
+        if planning {
+            spec.tools=false;
+            spec.remote=None;
+            tool_defs=None;
+            mcp_tools=Default::default();
+            learn.enabled=false;
+            history.insert(0,ChatMessage::new("system",crate::chat_mode::INSTRUCTION));
         }
         anyhow::Ok(())
     };

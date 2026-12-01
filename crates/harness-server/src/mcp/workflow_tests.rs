@@ -20,6 +20,7 @@ mod integration;
 struct Fixture {
     st: AppState,
     owner: Uuid,
+    conversation: Uuid,
     other: Uuid,
     admin: Uuid,
     token: String,
@@ -170,6 +171,9 @@ impl Fixture {
         let (owner, token) = user(&st, "user").await;
         let (other, other_token) = user(&st, "user").await;
         let (admin, admin_token) = user(&st, "admin").await;
+        let mut tx = db::tenant_tx(&st.db, owner).await.unwrap();
+        let conversation = crate::store::create_conversation(&mut tx, owner, None, "mock", None).await.unwrap().id;
+        tx.commit().await.unwrap();
         st.sbx.mcp.tasks.restrict_recovery_to(owner);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -180,6 +184,7 @@ impl Fixture {
         Some(Self {
             st,
             owner,
+            conversation,
             other,
             admin,
             token,
@@ -230,7 +235,7 @@ impl Fixture {
         CallContext {
             owner: self.owner,
             run_id: db::new_id(),
-            conversation_id: db::new_id(),
+            conversation_id: self.conversation,
             cancel: CancellationToken::new(),
         }
     }
@@ -1321,7 +1326,7 @@ async fn model_read_tools_keep_owner_scope_and_external_authority() {
         .await;
     let ctx = f.call_context();
     let task = f.seed_task(&server, &ctx, 60).await;
-    let registry = run_tools(&f.st, f.owner, false).await;
+    let registry = run_tools(&f.st, f.owner, false, f.conversation).await;
     assert!(!registry.handles("mcp_answer_elicitation"));
     assert!(!registry.handles("mcp_cancel_task"));
     for (name, args) in [
@@ -1424,5 +1429,40 @@ async fn absolute_task_lifetime_interrupts_hung_update_and_cancel() {
             1
         );
     }
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn integration_scope_api_and_mcp_runtime_recheck() {
+    let Some(f) = Fixture::new().await else { return; };
+    let peer = MockServer::start("skills").await;
+    let server = f.server(&peer.base, false).await;
+    let path = format!("/v1/integration-scopes/mcp/{}", server.id);
+    let ctx = f.call_context();
+    let registry = run_tools(&f.st, f.owner, false, f.conversation).await;
+    let (status, value) = f.request(&f.token, reqwest::Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK); assert_eq!(value["all_projects"], true);
+    assert_eq!(f.request(&f.other_token, reqwest::Method::GET, &path, None).await.0, StatusCode::NOT_FOUND);
+    let mut tx = db::tenant_tx(&f.st.db, f.owner).await.unwrap();
+    let project = crate::projects::create(&mut tx, f.owner, crate::projects::Create{name:"Scoped".into(),kind:"sandbox".into(),agent_session_id:None}).await.unwrap();
+    tx.commit().await.unwrap();
+    let selected = json!({"all_projects":false,"project_ids":[project.id]});
+    assert_eq!(f.request(&f.other_token, reqwest::Method::PUT, &path, Some(selected.clone())).await.0,StatusCode::NOT_FOUND);
+    assert_eq!(f.request(&f.token, reqwest::Method::PUT, &path, Some(json!({"all_projects":false,"project_ids":[db::new_id()]}))).await.0,StatusCode::BAD_REQUEST);
+    assert_eq!(f.request(&f.token, reqwest::Method::PUT, &path, Some(selected)).await.0,StatusCode::OK);
+    // A registry assembled before assignment changed must not bypass fresh reads.
+    let args=json!({"server_id":server.id}).to_string();
+    assert!(call(&f.st,&ctx,&registry,"mcp_list_skills",&args).await.is_err());
+    let listed=call(&f.st,&ctx,&registry,"mcp_list_servers","{}").await.unwrap();
+    assert!(!listed.text.contains(&server.id.to_string()));
+    assert!(connect_for_call(&f.st,&ctx,&server).await.is_err());
+    let mut tx=db::tenant_tx(&f.st.db,f.owner).await.unwrap();
+    sqlx::query("UPDATE conversations SET project_id=$1 WHERE id=$2").bind(project.id).bind(f.conversation).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(call(&f.st,&ctx,&registry,"mcp_list_skills",&args).await.is_ok());
+    assert_eq!(f.request(&f.token,reqwest::Method::PUT,&path,Some(json!({"all_projects":true,"project_ids":[]}))).await.0,StatusCode::OK);
+    let mut tx=db::tenant_tx(&f.st.db,f.owner).await.unwrap();
+    sqlx::query("UPDATE conversations SET project_id=NULL WHERE id=$1").bind(f.conversation).execute(&mut *tx).await.unwrap();tx.commit().await.unwrap();
+    assert!(call(&f.st,&ctx,&registry,"mcp_list_skills",&args).await.is_ok());
     f.cleanup().await;
 }

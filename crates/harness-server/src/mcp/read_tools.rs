@@ -95,6 +95,7 @@ async fn server(
     sandbox: bool,
 ) -> anyhow::Result<ServerRow> {
     let row = skills::server(st, ctx.owner, id).await?;
+    crate::integration_scopes::require(st, ctx.owner, "mcp", id, ctx.conversation_id).await?;
     if !row.enabled || (row.transport == "stdio" && !sandbox) {
         bail!("connector is disabled for this run");
     }
@@ -129,6 +130,11 @@ pub async fn run(
                 ))
                 .fetch_all(&mut *tx)
                 .await?;
+                let mut allowed_rows = Vec::new();
+                for row in rows {
+                    if crate::integration_scopes::allowed(&mut tx, "mcp", row.id, ctx.conversation_id).await? { allowed_rows.push(row); }
+                }
+                let rows = allowed_rows;
                 tx.commit().await?;
                 if rows.len() > 100 {
                     bail!(
@@ -177,11 +183,18 @@ pub async fn run(
                     args.before_id,
                 )
                 .await?;
-                json!({"data":rows.iter().map(tasks::TaskRow::view).collect::<Vec<_>>(),"next_cursor":tasks::next_cursor(&rows)})
+                let next_cursor = tasks::next_cursor(&rows);
+                let mut allowed_rows = Vec::new();
+                for row in rows {
+                    if crate::integration_scopes::require(st, ctx.owner, "mcp", row.server_id, ctx.conversation_id).await.is_ok() { allowed_rows.push(row); }
+                }
+                let rows = allowed_rows;
+                json!({"data":rows.iter().map(tasks::TaskRow::view).collect::<Vec<_>>(),"next_cursor":next_cursor})
             }
             "mcp_read_task" => {
                 let args: TaskRead = serde_json::from_str(args)?;
                 let row = tasks::get(st, ctx.owner, args.id).await?;
+                crate::integration_scopes::require(st, ctx.owner, "mcp", row.server_id, ctx.conversation_id).await?;
                 json!({"task":row.view(),"result":row.result_view()})
             }
             _ => bail!("unknown MCP read tool"),

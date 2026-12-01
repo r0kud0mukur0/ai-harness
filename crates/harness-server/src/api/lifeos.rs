@@ -39,9 +39,18 @@ pub struct ProfileBody {
     include_in_chat: bool,
 }
 
-pub async fn get_plan(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+#[derive(Default,Deserialize)]
+pub struct PlanQuery { project_id:Option<Uuid> }
+pub async fn get_plan(State(state): State<AppState>, user: AuthUser, Query(query):Query<PlanQuery>) -> ApiResult<Json<Value>> {
     let mut tx = db::tenant_tx(&state.db, user.user.id).await?;
-    let data = plan_data(&mut tx).await?;
+    let mut data = plan_data(&mut tx).await?;
+    if let Some(id)=query.project_id {
+        crate::projects::get(&mut tx,id).await?;
+    }
+    if let Some(items)=data["items"].as_array_mut() {
+        let project=query.project_id.map(|id|id.to_string());
+        items.retain(|item|item["project_id"].as_str()==project.as_deref());
+    }
     tx.commit().await?;
     Ok(Json(data))
 }
@@ -81,6 +90,8 @@ pub async fn put_profile(State(state): State<AppState>, user: AuthUser, Json(bod
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct ItemBody {
+    #[serde(default, deserialize_with = "super::nullable")]
+    project_id: Option<Option<Uuid>>,
     kind: Option<String>,
     title: Option<String>,
     current_state: Option<String>,
@@ -101,6 +112,7 @@ pub struct ItemBody {
 impl ItemBody {
     fn merge(self, current: Option<&lifeos::Item>) -> ItemInput {
         let mut input = current.map(ItemInput::from_item).unwrap_or_default();
+        if let Some(value) = self.project_id { input.project_id = value; }
         if let Some(value) = self.kind { input.kind = value; }
         if let Some(value) = self.title { input.title = value; }
         if let Some(value) = self.current_state { input.current_state = value; }

@@ -135,8 +135,17 @@ pub async fn create_conversation(
     let system_prompt = b.system_prompt.clone().or_else(|| preset.as_ref().and_then(|p| p.system_prompt.clone()));
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
     if let Some(id)=b.project_id { crate::projects::execution::lock(&mut tx,id,true).await?;crate::projects::active(&crate::projects::get(&mut tx,id).await?)?; }
-    let mut c = store::create_conversation(&mut tx, u.user.id, b.title.as_deref(), &model, system_prompt.as_deref()).await?;
-    if let Some(id)=b.project_id {
+    let mut c = if let Some(project)=b.project_id {
+        let access=crate::project_sharing::access(&mut tx,project,u.user.id).await?;
+        if !access.can_create_chat {return Err(ApiError::Forbidden("Only the owner can select additional chats for this project membership.".into()));}
+        if access.role=="member" {
+            if b.folder_id.is_some() || b.preset_id.is_some() || b.system_prompt.is_some() {return Err(ApiError::BadRequest("Private folders, presets and system prompts cannot be attached to a shared project chat.".into()));}
+            let owner:Uuid=sqlx::query_scalar("SELECT owner_id FROM projects WHERE id=$1").bind(project).fetch_one(&mut *tx).await?;
+            sqlx::query_as(&format!("INSERT INTO conversations(id,owner_id,project_id,title,model) VALUES($1,$2,$3,$4,$5) RETURNING {}",store::CONV_COLS))
+                .bind(new_id()).bind(owner).bind(project).bind(b.title.as_deref()).bind(&model).fetch_one(&mut *tx).await?
+        } else { store::create_conversation(&mut tx,u.user.id,b.title.as_deref(),&model,system_prompt.as_deref()).await? }
+    } else { store::create_conversation(&mut tx,u.user.id,b.title.as_deref(),&model,system_prompt.as_deref()).await? };
+    if let Some(id)=b.project_id.filter(|_|c.project_id.is_none()) {
         sqlx::query("UPDATE conversations SET project_id=$2 WHERE id=$1").bind(c.id).bind(id).execute(&mut *tx).await?;
         c=store::get_conversation(&mut tx,c.id).await?;
     }
@@ -192,6 +201,7 @@ pub async fn patch_conversation(
     Json(b): Json<PatchConversation>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    crate::project_sharing::conversation_owner(&mut tx,id,u.user.id).await?;
     let mut active_leaf = None;
     let mut all = Vec::new();
     if let Some(mid) = b.select_message {
@@ -232,6 +242,7 @@ pub async fn patch_conversation(
 
 pub async fn delete_conversation(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    crate::project_sharing::conversation_owner(&mut tx,id,u.user.id).await?;
     let gone = store::delete_conversation(&mut tx, id).await?;
     tx.commit().await?;
     if gone {
@@ -294,8 +305,10 @@ async fn start_reply(
     let all = store::all_messages(&mut tx, conversation_id).await?;
     let branch = store::branch_to(&all, Some(parent.id));
     // Remote-control conversation: tools run on the user's computer.
-    let project=match conv.project_id {Some(id)=>{crate::projects::execution::lock(&mut tx,id,true).await?;Some(crate::projects::execution::resolve(&mut tx,id).await?)},None=>None};
-    let agent_session=match &project {Some(ctx)=>crate::projects::execution::source(&mut tx,ctx).await?,None=>agent::by_conversation(&mut tx,conversation_id).await?};
+    let member=conv.owner_id != owner;
+    let project=match conv.project_id.filter(|_|!member) {Some(id)=>{crate::projects::execution::lock(&mut tx,id,true).await?;Some(crate::projects::execution::resolve(&mut tx,id).await?)},None=>None};
+    let agent_session=if member {None} else {match &project {Some(ctx)=>crate::projects::execution::source(&mut tx,ctx).await?,None=>agent::by_conversation(&mut tx,conversation_id).await?}};
+    if let Some(id)=conv.project_id {crate::projects::active(&crate::projects::get(&mut tx,id).await?)?;}
     let run_id = new_id();
     let asst = store::begin_assistant(&mut tx, owner, conversation_id, parent.id, &model, run_id, idem).await?;
     tx.commit().await?;
@@ -326,11 +339,11 @@ async fn start_reply(
             },
             branch_ids: crate::compact::branch_ids(&branch),
             needs_title: conv.title.is_none(),
-            tools: st.cfg.tools_enabled || agent_session.is_some(),
-            sandbox: st.cfg.tools_enabled && sandbox && agent_session.is_none(),
+            tools: !member && (st.cfg.tools_enabled || agent_session.is_some()),
+            sandbox: !member && st.cfg.tools_enabled && sandbox && agent_session.is_none(),
             remote: agent_session.as_ref().map(|s| agent::RemoteCtx { session_id: s.id, host: s.host.clone() }),
             project,
-            rag_scope: branch_scope(st, &branch),
+            rag_scope: if member {None} else {branch_scope(st, &branch)},
             model,
             created,
             autonomy: Default::default(),
@@ -338,9 +351,9 @@ async fn start_reply(
     ))
 }
 
-fn respond(run: std::sync::Arc<runs::RunState>, created: Value, stream: bool) -> Response {
+fn respond(st:&AppState,actor:Uuid,run: std::sync::Arc<runs::RunState>, created: Value, stream: bool) -> Response {
     if stream {
-        sse(run.subscribe(0)).into_response()
+        sse(authorized_stream(st.clone(),actor,run.conversation_id,run.subscribe(0))).into_response()
     } else {
         (StatusCode::ACCEPTED, Json(created)).into_response()
     }
@@ -406,7 +419,7 @@ pub async fn send_message(
     let created = json!({ "user_message": user_msg });
     let run = start_reply(&st, tx, u.user.id, conversation_id, &user_msg, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user).await).await?;
     let first = run_created(&run);
-    Ok(respond(run, first, b.stream))
+    Ok(respond(&st,u.user.id,run, first, b.stream))
 }
 
 fn run_created(run: &runs::RunState) -> Value {
@@ -446,7 +459,7 @@ pub async fn regenerate(
     let created = json!({ "regenerated_from": id });
     let run = start_reply(&st, tx, u.user.id, m.conversation_id, &parent, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user).await).await?;
     let first = run_created(&run);
-    Ok(respond(run, first, b.stream))
+    Ok(respond(&st,u.user.id,run, first, b.stream))
 }
 
 #[derive(Deserialize)]
@@ -478,7 +491,7 @@ pub async fn edit(
         }
     }
     let m = store::get_message(&mut tx, id).await?;
-    if m.role != "user" {
+    if m.role != "user" || m.owner_id != u.user.id {
         return Err(ApiError::BadRequest("only your own messages can be edited".into()));
     }
     if let Some(response) = admit(&st, &u, &mut tx, m.conversation_id, idem.as_deref(), b.stream).await? { return Ok(response); }
@@ -491,7 +504,7 @@ pub async fn edit(
     let created = json!({ "user_message": user_msg, "edited_from": id });
     let run = start_reply(&st, tx, u.user.id, m.conversation_id, &user_msg, b.model.as_deref(), idem.as_deref(), created, sandbox_allowed(&st, &u.user).await).await?;
     let first = run_created(&run);
-    Ok(respond(run, first, b.stream))
+    Ok(respond(&st,u.user.id,run, first, b.stream))
 }
 
 // ---------- run events ----------
@@ -526,8 +539,11 @@ pub async fn run_events(
 }
 
 async fn events_response(st: &AppState, u: &AuthUser, id: Uuid, after: u64) -> ApiResult<Response> {
-    if let Some(run) = st.runs.get(id, u.user.id) {
-        return Ok(sse(run.subscribe(after)).into_response());
+    let mut auth_tx=db::tenant_tx(&st.db,u.user.id).await?;
+    let (run_owner,conversation):(Uuid,Uuid)=sqlx::query_as("SELECT owner_id,conversation_id FROM runs WHERE id=$1").bind(id).fetch_one(&mut *auth_tx).await?;
+    auth_tx.commit().await?;
+    if let Some(run) = st.runs.get(id, run_owner) {
+        return Ok(sse(authorized_stream(st.clone(),u.user.id,conversation,run.subscribe(after))).into_response());
     }
     // Not in memory (finished long ago, or the server restarted): send the stored result.
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
@@ -543,12 +559,29 @@ async fn events_response(st: &AppState, u: &AuthUser, id: Uuid, after: u64) -> A
 }
 
 pub async fn cancel_run(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
-    if st.runs.cancel(id, u.user.id) {
-        crate::mcp::elicitation::cancel_run(&st, u.user.id, id).await;
-        return Ok(StatusCode::ACCEPTED);
-    }
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    let (run_owner,conversation_owner):(Uuid,Uuid)=sqlx::query_as("SELECT r.owner_id,c.owner_id FROM runs r JOIN conversations c ON c.id=r.conversation_id WHERE r.id=$1").bind(id).fetch_one(&mut *tx).await?;
+    if run_owner!=u.user.id && conversation_owner!=u.user.id {return Err(ApiError::Forbidden("Only the person who started this run or the project owner can stop it.".into()));}
     let row = store::get_run(&mut tx, id).await?;
     tx.commit().await?;
+    if st.runs.cancel(id, run_owner) {
+        crate::mcp::elicitation::cancel_run(&st, run_owner, id).await;
+        return Ok(StatusCode::ACCEPTED);
+    }
     Err(ApiError::Conflict(format!("run already {}", row.status)))
+}
+
+/// Recheck every streamed event: an already-open stream must not outlive its grant.
+fn authorized_stream(st:AppState,actor:Uuid,conversation:Uuid,events:impl Stream<Item=RunEvent>+Send+'static)->impl Stream<Item=RunEvent>+Send {
+    events.then(move |event| {
+        let st=st.clone();
+        async move {
+            let allowed=async {
+                let mut tx=db::tenant_tx(&st.db,actor).await?;
+                let found=sqlx::query_scalar::<_,Uuid>("SELECT id FROM conversations WHERE id=$1 AND deleted_at IS NULL").bind(conversation).fetch_optional(&mut *tx).await?;
+                tx.commit().await?;Ok::<_,sqlx::Error>(found.is_some())
+            }.await.unwrap_or(false);
+            allowed.then_some(event)
+        }
+    }).take_while(|event|futures::future::ready(event.is_some())).filter_map(futures::future::ready)
 }
