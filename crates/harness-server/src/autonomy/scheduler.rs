@@ -184,7 +184,13 @@ async fn launch_owned(state: &AppState, s: Schedule, trigger: &str) -> anyhow::R
     let tz = super::when::parse_tz(&s.tz).unwrap_or(chrono_tz::UTC);
     let now_local = Utc::now().with_timezone(&tz);
     let title = format!("{} · {}", s.name, now_local.format("%-d %b %H:%M"));
-    let system = job_system_prompt(&s, &now_local.format("%A %-d %B %Y, %H:%M %Z").to_string());
+    let mut system = job_system_prompt(&s, &now_local.format("%A %-d %B %Y, %H:%M %Z").to_string());
+    if let Some(custom) = crate::context::instructions_for(&mut tx, owner, None).await? {
+        system.push_str("
+
+");
+        system.push_str(&custom);
+    }
     let conv = astore::create_side_conversation(&mut tx, owner, "job", &title, &model, Some(&system), None).await?;
     let user_msg = store::insert_user_message(&mut tx, owner, conv, None, &s.prompt).await?;
     let asst = store::begin_assistant(&mut tx, owner, conv, user_msg.id, &model, run_id, None).await?;

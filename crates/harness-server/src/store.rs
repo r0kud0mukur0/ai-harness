@@ -105,6 +105,7 @@ pub async fn list_conversations(
            AND (NOT $5 OR folder_id IS NOT DISTINCT FROM $6)
            AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM conversation_tags t WHERE t.conversation_id = c.id AND t.tag = $7))
            AND (NOT $8 OR project_id IS NOT DISTINCT FROM $9)
+           AND (NOT $10 OR EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running')))
          ORDER BY pinned DESC, updated_at DESC LIMIT $3"
     ))
     .bind(before)
@@ -116,6 +117,7 @@ pub async fn list_conversations(
     .bind(filter.tag.as_deref())
     .bind(filter.project.is_some())
     .bind(filter.project.flatten())
+    .bind(filter.active)
     .fetch_all(&mut **tx)
     .await
 }
@@ -126,6 +128,8 @@ pub struct ListFilter {
     pub folder: Option<Option<Uuid>>,
     pub tag: Option<String>,
     pub project: Option<Option<Uuid>>,
+    /// Only chats with a reply queued or running.
+    pub active: bool,
 }
 
 #[derive(Default)]

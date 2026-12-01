@@ -35,6 +35,17 @@ pub struct Artifact {
     pub updated_at: DateTime<Utc>,
     pub access: String,
     pub can_edit: bool,
+    /// Chat the artifact was made in (owner-visible only; cleared when the chat is deleted).
+    pub conversation_id: Option<Uuid>,
+    /// Project the artifact belongs to.
+    pub project_id: Option<Uuid>,
+}
+
+/// Where a new artifact belongs. A chat inside a project also sets the project.
+#[derive(Debug, Default, Clone, Copy, Deserialize)]
+pub struct ArtifactScope {
+    pub conversation_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -589,7 +600,9 @@ fn select_artifact(with_document: bool) -> String {
         "SELECT a.id, a.owner_id, a.kind, a.title, d.revision, {document} AS document,
                 a.created_at, d.updated_at,
                 CASE WHEN a.owner_id = nullif(current_setting('harness.user_id', true), '')::uuid THEN 'owner' ELSE m.role END AS access,
-                (a.owner_id = nullif(current_setting('harness.user_id', true), '')::uuid OR m.role = 'edit') AS can_edit
+                (a.owner_id = nullif(current_setting('harness.user_id', true), '')::uuid OR m.role = 'edit') AS can_edit,
+                CASE WHEN a.owner_id = nullif(current_setting('harness.user_id', true), '')::uuid THEN a.conversation_id END AS conversation_id,
+                CASE WHEN a.owner_id = nullif(current_setting('harness.user_id', true), '')::uuid THEN a.project_id END AS project_id
          FROM artifacts a
          JOIN artifact_documents d ON d.artifact_id = a.id
          LEFT JOIN artifact_members m ON m.artifact_id = a.id
@@ -598,11 +611,58 @@ fn select_artifact(with_document: bool) -> String {
 }
 
 pub async fn list_artifacts(tx: &mut Tx) -> ApiResult<Vec<Artifact>> {
+    list_scoped(tx, ArtifactScope::default()).await
+}
+
+/// All visible artifacts, or those of one chat, or of one project (made in the
+/// project directly or in any of its chats).
+pub async fn list_scoped(tx: &mut Tx, scope: ArtifactScope) -> ApiResult<Vec<Artifact>> {
+    let (filter, id) = match (scope.conversation_id, scope.project_id) {
+        (Some(c), _) => ("WHERE a.conversation_id = $1", Some(c)),
+        (None, Some(p)) => (
+            "WHERE a.project_id = $1 OR a.conversation_id IN (SELECT id FROM conversations WHERE project_id = $1)",
+            Some(p),
+        ),
+        (None, None) => ("", None),
+    };
     let sql = format!(
-        "{} ORDER BY d.updated_at DESC LIMIT 200",
+        "{} {filter} ORDER BY d.updated_at DESC LIMIT 200",
         select_artifact(false)
     );
-    Ok(sqlx::query_as(&sql).fetch_all(&mut **tx).await?)
+    let q = sqlx::query_as(&sql);
+    let q = match id { Some(id) => q.bind(id), None => q };
+    Ok(q.fetch_all(&mut **tx).await?)
+}
+
+/// Check the caller owns the chat/project and fill the project from the chat.
+pub async fn resolve_scope(tx: &mut Tx, user: &User, scope: ArtifactScope) -> ApiResult<ArtifactScope> {
+    let mut out = scope;
+    if let Some(conversation) = scope.conversation_id {
+        let project: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT project_id FROM conversations WHERE id = $1 AND owner_id = $2",
+        )
+        .bind(conversation)
+        .bind(user.id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let Some(project) = project else {
+            return Err(ApiError::BadRequest("chat not found, or not yours".into()));
+        };
+        if out.project_id.is_none() {
+            out.project_id = project;
+        }
+    }
+    if let Some(project) = out.project_id {
+        let mine: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND owner_id = $2)")
+            .bind(project)
+            .bind(user.id)
+            .fetch_one(&mut **tx)
+            .await?;
+        if !mine {
+            return Err(ApiError::BadRequest("project not found, or not yours".into()));
+        }
+    }
+    Ok(out)
 }
 
 pub async fn get_artifact(tx: &mut Tx, id: Uuid) -> ApiResult<Artifact> {
@@ -740,15 +800,29 @@ pub async fn create_artifact(
     title: &str,
     document: Value,
 ) -> ApiResult<Artifact> {
+    create_artifact_in(tx, user, kind, title, document, ArtifactScope::default()).await
+}
+
+pub async fn create_artifact_in(
+    tx: &mut Tx,
+    user: &User,
+    kind: &str,
+    title: &str,
+    document: Value,
+    scope: ArtifactScope,
+) -> ApiResult<Artifact> {
+    let scope = resolve_scope(tx, user, scope).await?;
     validate_document(kind, &document).map_err(ApiError::BadRequest)?;
     validate_dashboard_sources(tx, &document).await?;
     let title = valid_title(title)?;
     let id = new_id();
-    sqlx::query("INSERT INTO artifacts (id, owner_id, kind, title) VALUES ($1, $2, $3, $4)")
+    sqlx::query("INSERT INTO artifacts (id, owner_id, kind, title, conversation_id, project_id) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(id)
         .bind(user.id)
         .bind(kind)
         .bind(&title)
+        .bind(scope.conversation_id)
+        .bind(scope.project_id)
         .execute(&mut **tx)
         .await?;
     sqlx::query("INSERT INTO artifact_documents (artifact_id, owner_id, revision, document) VALUES ($1, $2, 1, $3)")
@@ -960,6 +1034,10 @@ pub struct CreateArtifact {
     kind: String,
     title: String,
     document: Option<Value>,
+    #[serde(default)]
+    conversation_id: Option<Uuid>,
+    #[serde(default)]
+    project_id: Option<Uuid>,
 }
 
 pub async fn create(
@@ -976,14 +1054,19 @@ pub async fn create(
         .document
         .unwrap_or_else(|| default_document(&body.kind));
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
-    let artifact = create_artifact(&mut tx, &u.user, &body.kind, &body.title, document).await?;
+    let scope = ArtifactScope { conversation_id: body.conversation_id, project_id: body.project_id };
+    let artifact = create_artifact_in(&mut tx, &u.user, &body.kind, &body.title, document, scope).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({ "artifact": artifact }))))
 }
 
-pub async fn list(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Value>> {
+pub async fn list(
+    State(st): State<AppState>,
+    u: AuthUser,
+    axum::extract::Query(scope): axum::extract::Query<ArtifactScope>,
+) -> ApiResult<Json<Value>> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
-    let artifacts = list_artifacts(&mut tx).await?;
+    let artifacts = list_scoped(&mut tx, scope).await?;
     tx.commit().await?;
     Ok(Json(json!({ "data": artifacts })))
 }

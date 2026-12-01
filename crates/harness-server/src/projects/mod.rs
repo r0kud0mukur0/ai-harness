@@ -11,13 +11,15 @@ pub mod execution;
 #[cfg(test)] mod tests;
 pub const MAX_NODES: usize = 500;
 pub const MAX_EDGES: usize = 2000;
-const COLS: &str = "id,name,kind,workspace_root,agent_session_id,agent_host,archived,revision,map_freshness,created_at,updated_at";
+const COLS: &str = "id,name,kind,workspace_root,agent_session_id,agent_host,archived,revision,map_freshness,instructions,created_at,updated_at";
 
 #[derive(Clone, Debug, Serialize, FromRow)]
 pub struct Project {
     pub id: Uuid, pub name: String, pub kind: String, pub workspace_root: String,
     pub agent_session_id: Option<Uuid>, #[serde(skip)] pub agent_host: Option<String>,
     pub archived: bool, pub revision: i64, pub map_freshness: String,
+    /// Custom instructions added to every chat in this project.
+    pub instructions: String,
     pub created_at: DateTime<Utc>, pub updated_at: DateTime<Utc>,
 }
 #[derive(Clone, Debug, Serialize, FromRow)]
@@ -45,7 +47,7 @@ impl Evidence {
 pub struct Create { pub name: String, pub kind: String, pub agent_session_id: Option<Uuid> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Patch { pub expected_revision: i64, pub name: Option<String>, pub archived: Option<bool> }
+pub struct Patch { pub expected_revision: i64, pub name: Option<String>, pub archived: Option<bool>, #[serde(default)] pub instructions: Option<String> }
 fn declared() -> String { "declared".into() }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,8 +123,9 @@ pub async fn patch(tx: &mut Tx, id: Uuid, input: Patch) -> ApiResult<Project> {
     execution::lock(tx,id,false).await?;
     let p = locked(tx,id).await?; revision(&p,input.expected_revision)?;
     let label = input.name.as_deref().map(name).transpose()?;
-    Ok(sqlx::query_as(&format!("UPDATE projects SET name=COALESCE($2,name),archived=COALESCE($3,archived),revision=revision+1,updated_at=now() WHERE id=$1 RETURNING {COLS}"))
-        .bind(id).bind(label).bind(input.archived).fetch_one(&mut **tx).await?)
+    let instructions = input.instructions.map(|t| crate::context::instructions_text(&t)).transpose()?;
+    Ok(sqlx::query_as(&format!("UPDATE projects SET name=COALESCE($2,name),archived=COALESCE($3,archived),instructions=COALESCE($4,instructions),revision=revision+1,updated_at=now() WHERE id=$1 RETURNING {COLS}"))
+        .bind(id).bind(label).bind(input.archived).bind(instructions).fetch_one(&mut **tx).await?)
 }
 pub async fn map(tx: &mut Tx, id: Uuid) -> ApiResult<Map> {
     let project = sqlx::query_as(&format!("SELECT {COLS} FROM projects WHERE id=$1 FOR SHARE")).bind(id).fetch_one(&mut **tx).await?;

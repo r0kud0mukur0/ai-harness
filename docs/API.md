@@ -1090,3 +1090,42 @@ Project goals: `harness-cli plan list --project PROJECT_ID` lists one project; w
 - `GET /v1/learning/experiments?card_id=UUID`: normal account authentication; returns `{data: [...]}`
   with comparison results for the current owner only (at most 50). Includes task, baseline,
   candidate, model, observed lesson and card link. These are model judgments, not executed tests.
+
+## Chat and project context
+
+### Custom instructions
+
+`GET /v1/me/instructions` returns `{instructions, max_chars}`. `PUT` the same path with `{instructions}` replaces them (trimmed, at most 8000 characters, `""` clears). They are added as a system message to every chat reply and to every automation run.
+
+Projects carry `instructions` too. Read them on `GET /v1/projects/{id}` and change them with `PATCH /v1/projects/{id}` `{expected_revision, instructions}` (owner only, at most 8000 characters). In a project chat the user's instructions come first, then the project's. Shared-project members do not receive the owner's personal instructions; their replies use their own.
+
+### Artifacts in a chat or project
+
+`POST /v1/artifacts` accepts optional `conversation_id` or `project_id`. A chat must belong to the caller (400 otherwise); a project chat also links the artifact to its project. Artifacts the assistant creates in a chat are linked to that chat automatically. `GET /v1/artifacts?conversation_id=…` lists a chat's artifacts; `?project_id=…` lists the project's artifacts plus those made in any of its chats. Deleting a chat or project keeps its artifacts and clears the link. `conversation_id` and `project_id` are shown only to the artifact's owner.
+
+### Pinned knowledge
+
+`GET|POST /v1/conversations/{id}/knowledge` and `GET|POST /v1/projects/{id}/knowledge` list or add pins; `DELETE …/knowledge/{pin}` removes one (204). Body: `{ "type": "file" | "knowledge", "id": "uuid" }`. Files must be readable documents and knowledge bases must be readable by the caller. Response: `{data:[{id,type,ref_id,name,status,created_at}]}`. Pins are owner-private (404 for anyone else). Each reply searches the chat's pins, its project's pins and any attachments in the conversation.
+
+### Active chats
+
+`GET /v1/conversations?active=true` returns only chats with a reply queued or running. Combine with `project_id` (a project id or `none` for personal chats), `folder_id`, `tag` and `q`.
+
+### Codebase diagram and project integrations
+
+`POST /v1/projects/{id}/scan` (owner, sandbox projects, runtime enabled) scans the workspace read-only and stores the result: `{graph:{root_name,dirs,files:[{path,lang,lines}],edges:[{from,to}],truncated,max_files}, scanned_at}`. At most 3000 files; build and dependency folders are skipped. Imports are detected for JS/TS, Python, Rust, Go and C/C++. `GET /v1/projects/{id}/codegraph` returns the last scan (`graph:null` before the first). Clients draw the graph and layer the project feature map (`/map`) on top.
+
+`GET /v1/projects/{id}/integrations` returns `{skills:[{id,name,category,description,scope}], connectors:[{id,name,transport,global,tool_count,last_error,scope}]}` where `scope` is `project` (assigned to this project) or `all`.
+
+### Claude Code and Codex sign-in
+
+These run the provider's own CLI login inside the caller's workspace runtime (needs the runtime to be enabled for the account). The provider's website completes the sign-in; Harness never receives the password.
+
+- `GET /v1/providers` → `{data:[status]}`; `GET /v1/providers/{claude|codex}` → status.
+- `POST /v1/providers/{p}/login` starts a sign-in and waits up to 8 seconds for its link.
+- `POST /v1/providers/{p}/login/input` `{text}` types one line (for a code from the website) or `{key: enter|up|down|escape}`.
+- `DELETE /v1/providers/{p}/login` cancels; `POST /v1/providers/{p}/logout` signs out.
+
+Status: `{provider, installed, version, signed_in, detail, login:{active, screen, urls, code}}`. `screen` is the cleaned sign-in terminal text.
+
+CLI: `harness-cli instructions get|set|clear [--project ID]`, `harness-cli pin list|add|remove --chat ID|--project ID`, `harness-cli codebase show|scan|integrations PROJECT`, `harness-cli provider status|login|input|cancel|logout`, `harness-cli ls --active --project ID|none`.

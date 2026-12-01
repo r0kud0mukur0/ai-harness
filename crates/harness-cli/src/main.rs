@@ -23,6 +23,7 @@ mod meetings;
 mod ship;
 mod workspace;
 mod projects;
+mod context;
 
 use std::io::{IsTerminal, Read, Write};
 
@@ -111,6 +112,14 @@ enum Cmd {
         conversation: uuid::Uuid,
         #[arg(long, value_parser=["plan","build"])] mode: Option<String>,
     },
+    /// Custom instructions for every chat, or for one project's chats (--project).
+    Instructions { #[command(subcommand)] command: context::Instructions, #[arg(long, global=true)] json: bool },
+    /// Files and knowledge bases pinned to a chat or project.
+    Pin { #[command(subcommand)] command: context::Pin, #[arg(long, global=true)] json: bool },
+    /// A project's codebase diagram (scan) and the skills and connectors it can use.
+    Codebase { #[command(subcommand)] command: context::Codebase, #[arg(long, global=true)] json: bool },
+    /// Sign in to Claude Code or Codex in your workspace runtime.
+    Provider { #[command(subcommand)] command: context::Provider, #[arg(long, global=true)] json: bool },
     /// Read or assign a skill/connector to all projects or selected projects.
     IntegrationScope {
         #[arg(value_parser=["skill","mcp"])] kind: String,
@@ -212,6 +221,12 @@ enum Cmd {
         query: Option<String>,
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: u32,
+        /// Only chats with a reply in progress
+        #[arg(long)]
+        active: bool,
+        /// Only chats in this project (`none` for personal chats)
+        #[arg(long)]
+        project: Option<String>,
     },
     /// Print a conversation
     Show { id: String },
@@ -286,6 +301,10 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&response)?);
             Ok(())
         }
+        Cmd::Instructions { command, json } => context::instructions(&signed_in(&cfg)?, command, json).await,
+        Cmd::Pin { command, json } => context::pin(&signed_in(&cfg)?, command, json).await,
+        Cmd::Codebase { command, json } => context::codebase(&signed_in(&cfg)?, command, json).await,
+        Cmd::Provider { command, json } => context::provider(&signed_in(&cfg)?, command, json).await,
         Cmd::IntegrationScope { kind, id, all, project } => {
             let c = signed_in(&cfg)?;
             let path = format!("/v1/integration-scopes/{kind}/{id}");
@@ -328,9 +347,11 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             let mode = if yolo { Some("yolo".to_string()) } else { mode };
             agent::run(&mut cfg, agent::AgentArgs { dir, mode, cont, model, shell, message }).await
         }
-        Cmd::Ls { query, limit } => {
+        Cmd::Ls { query, limit, active, project } => {
             let c = signed_in(&cfg)?;
             let mut path = format!("/v1/conversations?limit={limit}");
+            if active { path.push_str("&active=true"); }
+            if let Some(p) = project { path.push_str(&format!("&project_id={}", urlencode(&p))); }
             if let Some(q) = query {
                 path.push_str(&format!("&q={}", urlencode(&q)));
             }

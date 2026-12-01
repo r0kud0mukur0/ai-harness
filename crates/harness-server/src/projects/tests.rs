@@ -27,7 +27,7 @@ async fn edit(db:&PgPool,owner:Uuid,id:Uuid,input:Value)->ApiResult<Map> {
     let mut tx=db::tenant_tx(db,owner).await?;let m=edit_map(&mut tx,owner,id,serde_json::from_value(input).unwrap(),&Evidence::human()).await?;tx.commit().await?;Ok(m)
 }
 async fn rename(db:&PgPool,owner:Uuid,id:Uuid,rev:i64,archive:Option<bool>)->ApiResult<Project> {
-    let mut tx=db::tenant_tx(db,owner).await?;let p=patch(&mut tx,id,Patch{expected_revision:rev,name:Some("Renamed".into()),archived:archive}).await?;tx.commit().await?;Ok(p)
+    let mut tx=db::tenant_tx(db,owner).await?;let p=patch(&mut tx,id,Patch{instructions:None,expected_revision:rev,name:Some("Renamed".into()),archived:archive}).await?;tx.commit().await?;Ok(p)
 }
 fn node(id:Uuid,kind:&str)->Value {json!({"id":id,"kind":kind,"label":kind,"path":if kind=="file"{Some(format!("{id}.rs"))}else{None}})}
 fn edge(from:Uuid,to:Uuid,kind:&str)->Value {json!({"id":Uuid::now_v7(),"from_id":from,"to_id":to,"kind":kind})}

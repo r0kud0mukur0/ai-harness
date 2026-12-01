@@ -1081,3 +1081,8 @@ label.option-row input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 
 .rail-button[aria-current="page"] { background:var(--hover);color:var(--text); }
 #rail-chats:not([aria-current="page"]) { background:transparent; }
 .workspace-page-body > .life-panel, .workspace-page-body > .learning { max-width:980px; }
+.codegraph { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.codegraph-canvas { width: 100%; height: min(70vh, 720px); border: 1px solid var(--border, rgba(0,0,0,.12)); border-radius: 12px; touch-action: none; cursor: grab; background: var(--surface, transparent); }
+.codegraph-canvas:active { cursor: grabbing; }
+.provider-signin a.btn { display: inline-block; text-decoration: none; }
+.provider-signin .mono { font-family: ui-monospace, monospace; font-size: 1.1em; }

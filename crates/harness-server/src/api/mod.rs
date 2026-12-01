@@ -94,6 +94,21 @@ fn routes(state: &AppState) -> Router<AppState> {
         .route("/v1/projects/{id}/impact", get(projects::impact))
         .route("/v1/projects/{id}/members", get(crate::project_sharing::members).post(crate::project_sharing::grant))
         .route("/v1/projects/{id}/members/{member}", delete(crate::project_sharing::revoke))
+        // chat- and project-level context: pinned knowledge and custom instructions
+        .route("/v1/me/instructions", get(crate::context::get_instructions).put(crate::context::put_instructions))
+        .route("/v1/conversations/{id}/knowledge", get(crate::context::chat_knowledge).post(crate::context::add_chat_knowledge))
+        .route("/v1/conversations/{id}/knowledge/{pin}", delete(crate::context::remove_chat_knowledge))
+        .route("/v1/projects/{id}/knowledge", get(crate::context::project_knowledge).post(crate::context::add_project_knowledge))
+        .route("/v1/projects/{id}/knowledge/{pin}", delete(crate::context::remove_project_knowledge))
+        .route("/v1/projects/{id}/scan", post(crate::project_scan::scan))
+        .route("/v1/projects/{id}/codegraph", get(crate::project_scan::codegraph))
+        .route("/v1/projects/{id}/integrations", get(crate::project_scan::integrations))
+        // Claude Code / Codex sign-in inside the account's workspace runtime
+        .route("/v1/providers", get(crate::provider_auth::list))
+        .route("/v1/providers/{provider}", get(crate::provider_auth::get))
+        .route("/v1/providers/{provider}/login", post(crate::provider_auth::login).delete(crate::provider_auth::cancel))
+        .route("/v1/providers/{provider}/login/input", post(crate::provider_auth::input))
+        .route("/v1/providers/{provider}/logout", post(crate::provider_auth::logout))
         .route(
             "/v1/conversations/{id}",
             get(chat::get_conversation).patch(chat::patch_conversation).delete(chat::delete_conversation),

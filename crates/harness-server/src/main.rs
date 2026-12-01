@@ -18,6 +18,11 @@ mod artifact_pwa;
 mod auth;
 mod autonomy;
 mod compact;
+mod context;
+#[cfg(test)]
+mod context_tests;
+mod project_scan;
+mod provider_auth;
 mod egress;
 mod mcp;
 mod integration_scopes;

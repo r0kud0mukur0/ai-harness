@@ -60,6 +60,7 @@ export class Sidebar {
         query: {
           q: this.query || undefined, before: reset ? undefined : this.nextBefore, limit: 50,
           folder_id: this.filter.folder_id, tag: this.filter.tag, archived: this.display.show === "archived",
+          active: this.display.show === 'running' || undefined, project_id: this.display.project || undefined,
         },
       });
       if (reset) {
@@ -165,14 +166,15 @@ export class Sidebar {
     }
     const field=(title,key,options)=>{
       const select=h('select',{},options.map(([value,label])=>h('option',{value,text:label})));select.value=this.display[key];
-      select.addEventListener('change',()=>{this.display[key]=select.value;save();if(key==='show')this.load(true);else this.render();});
+      select.addEventListener('change',()=>{this.display[key]=select.value;save();if(key==='show'||key==='project')this.load(true);else this.render();});
       return h('label',{class:'field'},h('span',{text:title}),select);
     };
     const save=()=>{try{localStorage.setItem('harness.chat-display',JSON.stringify(this.display));}catch{}};
     const modal=openModal({title:'Recents display',content:h('div',{},
       field('Group by','group',[['sections','None'],['date','Date updated']]),
       field('Sort by','sort',[['updated','Last updated'],['created','Date created'],['title','Title']]),
-      field('Show','show',[['active','Active chats'],['pinned','Pinned chats'],['archived','Archived chats']]),
+      field('Show','show',[['active','All chats'],['running','Active chats (replying now)'],['pinned','Pinned chats'],['archived','Archived chats']]),
+      field('Project','project',[['','All projects'],['none','Personal chats'],...this.projects.filter(p=>!p.archived).map(p=>[p.id,p.name])]),
       h('button',{class:'btn',type:'button',text:'Folders & filters',onclick:()=>{const bar=document.getElementById('folder-bar');bar.classList.toggle('show-filters');modal.close();}}),
       field('Display','density',[['comfortable','Comfortable'],['compact','Compact']]),
       h('p',{class:'muted small',text:'Sorting applies to loaded chats. Load more to include older conversations.'}),

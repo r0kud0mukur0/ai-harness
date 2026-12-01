@@ -3,6 +3,7 @@ import { h, toast, openModal, copyText, formatDate } from './ui.js';
 import { sandboxSections } from './sandbox-settings.js';
 import { openLearning } from './learning.js';
 import { advisorSection } from './advisor.js';
+import { instructionsSection, codingAgentsSection } from './context.js';
 
 export function openSettings(options = {}) {
   const { user, onSignOut, onDeleted, onUserChanged, onLibrary, onAdmin, onGoogle } = options;
@@ -25,7 +26,9 @@ export function openSettings(options = {}) {
       h('button', { class: 'btn', type: 'button', text: 'Open', onclick: () => openLearning({ onChanged: options.onLearned }) }),
     ),
   ));
+  body.append(instructionsSection());
   body.append(advisorSection());
+  body.append(codingAgentsSection());
   const workspace = h('section', { class: 'settings-section' },
     h('h3', { text: 'Workspace' }),
     h('div', { class: 'settings-row' },

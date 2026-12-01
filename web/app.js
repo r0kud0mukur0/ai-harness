@@ -119,7 +119,7 @@ const chat = new Chat({
 
 const splitWorkspace = installSplitWorkspace({ main, chat });
 sidebar.callbacks.onSplit = id => splitWorkspace.add(id);
-const panels = new ChatPanels({ main, chat, onSplit: id => splitWorkspace.add(id) });
+const panels = new ChatPanels({ main, chat, onSplit: id => splitWorkspace.add(id), onOpenArtifact: id => openArtifactById(id) });
 
 const artifacts = new Artifacts({
   onTitle: (title) => {
@@ -134,6 +134,13 @@ function showArtifacts() {
   artifactsOpen = true;
   main.classList.add('artifacts-open');
   artifacts.open();
+}
+
+async function openArtifactById(id) {
+  if (artifacts.artifact?.id !== id && !artifacts.canReplace()) return false;
+  closeDrawer(); artifactsOpen = true; main.classList.add('artifacts-open'); artifacts.root.hidden = false;
+  await artifacts.openArtifact(id, { force: true });
+  return artifacts.artifact?.id === id;
 }
 
 function showChat(force = false) {
@@ -610,7 +617,7 @@ async function start() {
 
 start();
 
-document.getElementById('projects-btn').addEventListener('click', () => { closeDrawer(); openProjects({ onOpenConversation: openConversationById, defaultModel: chat.defaultModel }); });
+document.getElementById('projects-btn').addEventListener('click', () => { closeDrawer(); openProjects({ onOpenConversation: openConversationById, onOpenArtifact: openArtifactById, defaultModel: chat.defaultModel }); });
 
 function openTools() {
   closeDrawer();
@@ -649,7 +656,7 @@ sidebar.callbacks.onNewProjectChat=id=>{if(!showChat())return;closeDrawer();chat
 document.getElementById('create-menu').addEventListener('click',()=>{
   const modal=openModal({title:'Create',content:h('div',{class:'create-options'},
     h('button',{class:'btn',text:'New chat',onclick:()=>{modal.close();projectSelect.value='';newChatButton.click();}}),
-    h('button',{class:'btn',text:'New project',onclick:()=>{modal.close();closeDrawer();openProjects({onOpenConversation:openConversationById,defaultModel:chat.defaultModel,createNew:true});}}))});
+    h('button',{class:'btn',text:'New project',onclick:()=>{modal.close();closeDrawer();openProjects({onOpenConversation:openConversationById,onOpenArtifact:openArtifactById,defaultModel:chat.defaultModel,createNew:true});}}))});
 });
 const railFeatures=[['artifacts','Artifacts','M4 4h12v16H4zM8 8h4M8 12h4M19 7v13'],['knowledge','Knowledge','M3 5h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 7v15'],['jobs','Scheduled tasks','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'],['activity','Activity','M3 12h4l3-7 4 14 3-7h4'],['mcp','Integrations','M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'],];
 for(const [id,title,path] of railFeatures){
@@ -658,7 +665,7 @@ for(const [id,title,path] of railFeatures){
   document.getElementById('rail-settings').before(button);
 }
 document.getElementById('rail-tools').hidden=true;
-sidebar.callbacks.onOpenProject=id=>openProjects({onOpenConversation:openConversationById,defaultModel:chat.defaultModel,initialId:id});
+sidebar.callbacks.onOpenProject=id=>openProjects({onOpenConversation:openConversationById,onOpenArtifact:openArtifactById,defaultModel:chat.defaultModel,initialId:id});
 
 window.addEventListener("harness-pane-layout",()=>{if(user)followLearning();});
 

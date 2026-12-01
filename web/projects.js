@@ -1,6 +1,7 @@
 import { openPlan } from './lifeos.js';
 import { request, getToken } from './api.js';
 import { h, openModal, confirmDialog } from './ui.js';
+import { openProjectInstructions, openScopedArtifacts, openContextKnowledge, showCodeGraph, openProjectIntegrations } from './context.js';
 
 const button = (text, onclick, disabled = false) => h('button', { class: 'btn', type: 'button', text, onclick, disabled });
 const field = (label, input) => h('label', { class: 'field' }, h('span', { text: label }), input);
@@ -12,7 +13,7 @@ const select = (values, value) => {
 };
 const connectionNames = { contains: 'Includes feature', implements: 'Implements', depends_on: 'Depends on', tests: 'Tests' };
 
-export function openProjects({ onOpenConversation, defaultModel, initialId, createNew = false } = {}) {
+export function openProjects({ onOpenConversation, onOpenArtifact, defaultModel, initialId, createNew = false } = {}) {
   const account = getToken(), controller = new AbortController();
   let closed = false, generation = 0, archived = false, dirty = false, busy = false;
   let project, map, capabilities;
@@ -106,6 +107,14 @@ export function openProjects({ onOpenConversation, defaultModel, initialId, crea
       h('div', { class: 'modal-actions' }, newChat, project.access?.role !== 'member' && button('Goals', () => openPlan({projectId:project.id})), project.access?.can_manage_members !== false && button('Sharing', () => sharing()), project.access?.role !== 'member' && button('Rename', rename), project.access?.role !== 'member' && button(project.archived ? 'Restore project' : 'Archive project', archive)), notice,
       project.access?.role !== 'member' && h('details', {}, h('summary', { text: 'Workspace details' }), h('p', { text: project.workspace_root }), h('p', { class: 'muted small', text: 'Project folders organize files. Commands use your workspace permissions.' })),
       h('section', { class: 'settings-section' }, h('h3', { text: 'Chats' }), button('Refresh chats', () => { chats.replaceChildren(); loadChats(); }), chatStatus, chats),
+      h('section', { class: 'settings-section' }, h('h3', { text: 'Project context' }),
+        h('p', { class: 'muted small', text: project.access?.role !== 'member' ? 'Instructions and knowledge apply to every chat in this project.' : 'Artifacts made in this project.' }),
+        h('div', { class: 'modal-actions' },
+          project.access?.role !== 'member' && button((project.instructions || '') ? 'Instructions · set' : 'Instructions', () => openProjectInstructions(project, (p) => { project = p; map.project = p; })),
+          button('Artifacts', () => openScopedArtifacts({ projectId: project.id }, { onOpenArtifact: async (id) => { modal.close(); await onOpenArtifact?.(id); } })),
+          project.access?.role !== 'member' && button('Knowledge', () => openContextKnowledge({ projectId: project.id })),
+          project.access?.role !== 'member' && button('Codebase diagram', () => showCodeGraph(project, map)),
+          project.access?.role !== 'member' && button('Skills & connectors', () => openProjectIntegrations(project)))),
       project.access?.role !== 'member' && h('section', { class: 'settings-section' }, h('h3', { text: 'Feature and file map' }), h('p', { class: 'muted', text: `Known connections · ${project.map_freshness}. Some connections may be missing.` }),
         h('div', { class: 'modal-actions' }, button('Add feature', () => editNode('feature'), project.archived), button('Add file', () => editNode('file'), project.archived), button('Add connection', () => editEdge(), project.archived)), ...mapRows()));
     async function loadChats(before) {

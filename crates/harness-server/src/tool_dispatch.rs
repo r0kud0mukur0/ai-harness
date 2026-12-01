@@ -159,7 +159,7 @@ impl Dispatch {
             ensure!(!cancel.is_cancelled(), "call cancelled before execution");
             match remote {
                 Some(remote) => agent::run_tool(&self.state, &self.run, self.spec.owner, self.spec.run_id, remote, &call.id, name, &args, project).await,
-                None if crate::artifact_tools::handles(name) => crate::artifact_tools::run(&self.state, self.spec.owner, name, &args).await,
+                None if crate::artifact_tools::handles(name) => crate::artifact_tools::run_in(&self.state, self.spec.owner, crate::artifacts::ArtifactScope { conversation_id: Some(self.spec.conversation_id), project_id: self.spec.project.as_ref().map(|p| p.id) }, name, &args).await,
                 None if autonomy::tools::handles(name) => autonomy::tools::run_scoped(&self.state, &self.spec, &self.run, &call.id, name, &args, cancel).await,
                 None if self.mcp.handles(name) => mcp::call(&self.state, &mcp::CallContext { owner: self.spec.owner, run_id: self.spec.run_id, conversation_id: self.spec.conversation_id, cancel }, &self.mcp, name, &args).await,
                 None => tools::run(&tools::ToolCtx { cfg: &self.state.cfg, sandboxes: self.state.sandboxes.as_deref(), owner: self.spec.owner, env: self.state.sbx.exec_env(), project,

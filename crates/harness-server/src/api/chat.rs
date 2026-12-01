@@ -81,6 +81,9 @@ pub struct ListQuery {
     folder_id: Option<String>,
     tag: Option<String>,
     project_id: Option<String>,
+    /// Only chats with a reply in progress.
+    #[serde(default)]
+    active: bool,
 }
 
 pub async fn list_conversations(
@@ -99,7 +102,7 @@ pub async fn list_conversations(
     let project=match q.project_id.as_deref() {
         None=>None,Some("none")=>Some(None),Some(id)=>{let id=id.parse::<Uuid>().map_err(|_|ApiError::BadRequest("project_id must be a UUID or none".into()))?;crate::projects::get(&mut tx,id).await?;Some(Some(id))}
     };
-    let filter = store::ListFilter { folder, project, tag: q.tag.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) };
+    let filter = store::ListFilter { folder, project, active: q.active, tag: q.tag.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) };
     let data = store::list_conversations(&mut tx, q.before, limit, search, q.archived, &filter).await?;
     tx.commit().await?;
     let next = (data.len() as i64 == limit).then(|| data.last().map(|c| c.updated_at)).flatten();
@@ -309,6 +312,9 @@ async fn start_reply(
     let project=match conv.project_id.filter(|_|!member) {Some(id)=>{crate::projects::execution::lock(&mut tx,id,true).await?;Some(crate::projects::execution::resolve(&mut tx,id).await?)},None=>None};
     let agent_session=if member {None} else {match &project {Some(ctx)=>crate::projects::execution::source(&mut tx,ctx).await?,None=>agent::by_conversation(&mut tx,conversation_id).await?}};
     if let Some(id)=conv.project_id {crate::projects::active(&crate::projects::get(&mut tx,id).await?)?;}
+    // Global + project custom instructions, and knowledge pinned to the chat or its project.
+    let instructions = crate::context::instructions_for(&mut tx, owner, conv.project_id).await?;
+    let pinned = if member { None } else { Some(crate::context::pinned_scope(&mut tx, conversation_id, conv.project_id).await?) };
     let run_id = new_id();
     let asst = store::begin_assistant(&mut tx, owner, conversation_id, parent.id, &model, run_id, idem).await?;
     tx.commit().await?;
@@ -327,15 +333,19 @@ async fn start_reply(
             owner,
             conversation_id,
             assistant_message_id: asst,
-            history: match &agent_session {
-                Some(s) => {
-                    let mut sys = agent::system_prompt(s);
-                    if let Some(extra) = conv.system_prompt.as_deref().filter(|p| !p.trim().is_empty()) {
-                        sys = format!("{sys}\n\n{extra}");
+            history: {
+                let mut h = match &agent_session {
+                    Some(s) => {
+                        let mut sys = agent::system_prompt(s);
+                        if let Some(extra) = conv.system_prompt.as_deref().filter(|p| !p.trim().is_empty()) {
+                            sys = format!("{sys}\n\n{extra}");
+                        }
+                        agent::history(sys, &branch)
                     }
-                    agent::history(sys, &branch)
-                }
-                None => history(conv.system_prompt.as_deref(), &branch),
+                    None => history(conv.system_prompt.as_deref(), &branch),
+                };
+                if let Some(text) = instructions { h.insert(0, ChatMessage::new("system", text)); }
+                h
             },
             branch_ids: crate::compact::branch_ids(&branch),
             needs_title: conv.title.is_none(),
@@ -343,7 +353,7 @@ async fn start_reply(
             sandbox: !member && st.cfg.tools_enabled && sandbox && agent_session.is_none(),
             remote: agent_session.as_ref().map(|s| agent::RemoteCtx { session_id: s.id, host: s.host.clone() }),
             project,
-            rag_scope: if member {None} else {branch_scope(st, &branch)},
+            rag_scope: if member {None} else { let (f, k) = pinned.unwrap_or_default(); crate::context::merge_scope(branch_scope(st, &branch), f, k) },
             model,
             created,
             autonomy: Default::default(),

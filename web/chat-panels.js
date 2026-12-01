@@ -2,11 +2,12 @@ import { request, getToken } from './api.js';
 import { h, openModal, toast } from './ui.js';
 import { openCaptures } from './lifeos.js';
 import { openShip } from './ship.js';
+import { openScopedArtifacts, openContextKnowledge } from './context.js';
 
 const TABS = [['changes','Changes'],['browser','Browser'],['files','Files'],['terminal','Terminal'],['side','Side chat'],['tasks','Background tasks'],['notes','Quick notes']];
 export class ChatPanels {
-  constructor({ main, chat, onSplit }) {
-    this.main=main; this.chat=chat; this.onSplit=onSplit; this.id=null; this.activeType=null; this.version=0; this.cleanup=null;
+  constructor({ main, chat, onSplit, onOpenArtifact }) {
+    this.main=main; this.chat=chat; this.onSplit=onSplit; this.onOpenArtifact=onOpenArtifact; this.id=null; this.activeType=null; this.version=0; this.cleanup=null;
     this.panel=h('aside',{class:'chat-tools-panel',hidden:true,'aria-label':'Chat workspace panel'});
     this.body=h('div',{class:'chat-tools-body'});
     this.heading=h('h2',{text:'Workspace'});
@@ -28,7 +29,11 @@ export class ChatPanels {
   setConversation(id) { if(this.id===id)return; this.close();this.id=id; }
   close() { this.activeType=null; this.version++;this.cleanup?.();this.cleanup=null;this.panel.hidden=true;this.main.classList.remove('has-workspace-panel');this.body.replaceChildren();this.controls?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed','false')); }
   menu() {
-    const modal=openModal({title:'Chat panels',content:h('div',{class:'chat-panel-menu'},TABS.map(([type,title])=>h('button',{class:'btn',type:'button',text:title,onclick:()=>{modal.close();this.open(type);}})))});
+    const id=this.id, mine=!this.chat.conversation?.owner_id||this.chat.conversation.owner_id===this.chat.callbacks.getUserId?.();
+    const scoped=id?[h('h3',{text:'This chat'}),h('div',{class:'chat-panel-menu'},
+      h('button',{class:'btn',type:'button',text:'Artifacts',onclick:()=>{modal.close();openScopedArtifacts({conversationId:id},{onOpenArtifact:this.onOpenArtifact});}}),
+      mine?h('button',{class:'btn',type:'button',text:'Knowledge',onclick:()=>{modal.close();openContextKnowledge({conversationId:id});}}):'')]:[];
+    const modal=openModal({title:'Chat options',content:h('div',{},...scoped,h('h3',{text:'Panels'}),h('div',{class:'chat-panel-menu'},TABS.map(([type,title])=>h('button',{class:'btn',type:'button',text:title,onclick:()=>{modal.close();this.open(type);}}))))});
   }
   async open(type) {
     if(type==='side')return this.sideChat();

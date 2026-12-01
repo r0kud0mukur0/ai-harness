@@ -271,7 +271,13 @@ pub fn apply(kind: &str, mut doc: Value, operations: Vec<Operation>) -> anyhow::
     Ok(doc)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn run(st: &AppState, owner: Uuid, name: &str, args: &str) -> anyhow::Result<ToolOutput> {
+    run_in(st, owner, artifacts::ArtifactScope::default(), name, args).await
+}
+
+/// Like `run`, but new artifacts belong to the chat (and project) of the run.
+pub async fn run_in(st: &AppState, owner: Uuid, scope: artifacts::ArtifactScope, name: &str, args: &str) -> anyhow::Result<ToolOutput> {
     if args.len() > 512 * 1024 {
         bail!("artifact arguments exceed 512 KiB");
     }
@@ -343,7 +349,11 @@ pub async fn run(st: &AppState, owner: Uuid, name: &str, args: &str) -> anyhow::
                 let document = q
                     .document
                     .unwrap_or_else(|| artifacts::default_document(&q.kind));
-                artifacts::create_artifact(&mut tx, &user, &q.kind, &q.title, document).await?
+                {
+                    // A member replying in someone else's shared chat makes an unlinked artifact.
+                    let scope = artifacts::resolve_scope(&mut tx, &user, scope).await.unwrap_or_default();
+                    artifacts::create_artifact_in(&mut tx, &user, &q.kind, &q.title, document, scope).await?
+                }
             } else {
                 let q: Edit = serde_json::from_str(args)?;
                 let artifact = artifacts::get_artifact(&mut tx, q.artifact_id).await?;
