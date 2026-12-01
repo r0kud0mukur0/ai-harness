@@ -9,7 +9,7 @@ This guide sets up AI Harness on one DigitalOcean Droplet with HTTPS, for exampl
 - A firewall that only opens SSH, HTTP and HTTPS.
 - An admin account for you and a demo account for reviewers.
 
-**Cost.** The smallest size that builds the server comfortably is the Basic Droplet with 2 GB RAM (about US$12 a month at the time of writing). Check DigitalOcean's pricing page before you create it. The AI model is billed separately by whichever provider you choose in step 4.
+**Cost.** The smallest size that builds the server comfortably is the Basic Droplet with 2 GB RAM (about US$12 a month at the time of writing). Check DigitalOcean's pricing page before you create it. The 1 GB Droplet (about US$6 a month) runs the server fine but is too small to compile it: build the image on another machine and copy it over, as in [Smaller Droplet: build elsewhere](#smaller-droplet-build-elsewhere). The AI model is billed separately by whichever provider you choose in step 4.
 
 ## 1. Before you start
 
@@ -88,6 +88,23 @@ docker compose -f compose.yml -f digitalocean/compose.demo.yml ps
 
 The first build compiles the server and takes 10–20 minutes on a 2 GB Droplet. Then open `https://demo.example.com` and check that the sign-in page loads with a valid certificate.
 
+### Smaller Droplet: build elsewhere
+
+On the 1 GB Droplet (`s-1vcpu-1gb`) the compiler runs out of memory. Build the image on any Linux machine with Docker and at least 4 GB of RAM, from a checkout of this repository:
+
+```sh
+docker build -f crates/harness-server/Dockerfile -t ai-harness:latest .
+docker save ai-harness:latest | gzip | ssh root@<droplet-ip> 'gunzip | docker load'
+```
+
+Then start it on the Droplet without building:
+
+```sh
+docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d --no-build
+```
+
+Running, the server and database use about 450 MB of the 1 GB, and cloud-init adds 2 GB of swap. To update later, repeat the build and copy, then run the same `up -d --no-build`.
+
 To save typing, set the compose files once per shell:
 
 ```sh
@@ -103,6 +120,15 @@ docker compose exec harness harness create-admin --email you@example.com
 ```
 
 Create the reviewer's account. Sign in to the web app as admin, open **Admin › Users › Add user**, and create `demo@example.com`. Choose **Type one** for the password and untick **Must change password at next sign-in**: reviewers can't complete that step.
+
+Or from the command line, with an invite code:
+
+```sh
+docker compose exec harness harness invite --role user --email demo@example.com --days 30
+curl -s -H 'content-type: application/json' \
+  -d '{"invite":"<code>","email":"demo@example.com","name":"App Review","password":"<long random password>"}' \
+  http://127.0.0.1:3100/v1/auth/register
+```
 
 Then sign in as the demo user and add sample content so every screen has something in it:
 
