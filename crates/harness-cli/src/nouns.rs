@@ -48,7 +48,7 @@ pub enum AutomationCmd {
         /// The schedule, e.g. "0 9 * * 1-5" for cron or "2h" for interval
         #[arg(long)]
         expr: String,
-        /// Time zone, e.g. Asia/Kuwait
+        /// Time zone, e.g. Europe/Berlin
         #[arg(long)]
         tz: Option<String>,
     },

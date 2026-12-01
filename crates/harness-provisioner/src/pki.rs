@@ -1,7 +1,7 @@
 //! Platform CA for the sandbox control channel.
 //!
 //! * The CA certificate (public) is baked into the LXC template.
-//! * The CA key stays on the AI VM; it signs the control endpoint's server
+//! * The CA key stays on the Burrow VM; it signs the control endpoint's server
 //!   certificate and each sandbox's client certificate at enrollment.
 //! * Sandbox keys are generated inside the sandbox; only CSRs travel.
 

@@ -1,7 +1,7 @@
 //! sandboxd — the in-sandbox agent of the Burrow platform.
 //!
 //! Runs as a systemd service in each per-user LXC. It never listens on a
-//! port: it dials out to the control endpoint on the AI VM (10.88.0.1:7443),
+//! port: it dials out to the control endpoint on the Burrow VM (10.88.0.1:7443),
 //! authenticates with a per-sandbox client certificate obtained at first
 //! boot, and then serves exec / PTY / file / health requests, running every
 //! command as the unprivileged `agent` user inside `/workspace`.

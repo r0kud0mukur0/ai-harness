@@ -1,4 +1,4 @@
-# /etc/netplan/60-agentnet.yaml on the AI VM (VM 101). Second NIC only;
+# /etc/netplan/60-agentnet.yaml on the Burrow VM. Second NIC only;
 # 00-installer-config.yaml (ens18) is untouched.
 network:
   version: 2

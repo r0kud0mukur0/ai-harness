@@ -7,7 +7,7 @@
 //! - `HARNESS_GOOGLE_CLIENT_FILE`: JSON `{"client_id", "client_secret"}` or the
 //!   file Google Cloud Console downloads (`{"web": {...}}`). Never in git.
 //! - `HARNESS_PUBLIC_URL`: origin Google redirects back to, e.g.
-//!   `https://chat.example.com`; the callback is `<origin>/oauth/google/login/callback`.
+//!   `https://burrow.example.com`; the callback is `<origin>/oauth/google/login/callback`.
 //! - `HARNESS_OIDC_ISSUER`: defaults to `https://accounts.google.com` (tests use a mock).
 
 use std::{
@@ -84,7 +84,7 @@ impl Google {
         let public = std::env::var("HARNESS_PUBLIC_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .context("HARNESS_PUBLIC_URL is required with HARNESS_GOOGLE_CLIENT_FILE (e.g. https://chat.example.com)")?;
+            .context("HARNESS_PUBLIC_URL is required with HARNESS_GOOGLE_CLIENT_FILE (e.g. https://burrow.example.com)")?;
         let issuer = std::env::var("HARNESS_OIDC_ISSUER").ok().filter(|v| !v.is_empty()).unwrap_or("https://accounts.google.com".into());
         Self::new(Path::new(&file), &public, &issuer, http).map(Some)
     }

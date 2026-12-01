@@ -1,4 +1,4 @@
-//! Wire protocol between the Burrow control plane (on the AI VM) and
+//! Wire protocol between the Burrow control plane (on the Burrow VM) and
 //! `sandboxd`, the daemon baked into every per-user sandbox.
 //!
 //! Transport: `sandboxd` dials **out** to the control endpoint over TLS with
@@ -28,7 +28,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const CONNECT_PATH: &str = "/v1/connect";
 /// WebSocket path for first-boot enrollment (server-authenticated TLS only).
 pub const ENROLL_PATH: &str = "/v1/enroll";
-/// Default TCP port of the control endpoint on the AI VM.
+/// Default TCP port of the control endpoint on the Burrow VM.
 pub const DEFAULT_CONTROL_PORT: u16 = 7443;
 
 /// Largest WebSocket message either side accepts.

@@ -347,7 +347,7 @@ pub(crate) async fn mock_engine(log: Arc<Mutex<MockLog>>) -> SocketAddr {
                     return sse(tool_call("delegate_task", json!({"tasks":[{"goal":"sub one"},{"goal":"sub two","context":"ctx"}]})));
                 }
                 if text.contains("SCHEDULE") && has_tool("schedule") {
-                    return sse(tool_call("schedule", json!({"action":"create","name":"From chat","kind":"cron","expr":"0 7 * * *","prompt":"brief me","tz":"Asia/Kuwait"})));
+                    return sse(tool_call("schedule", json!({"action":"create","name":"From chat","kind":"cron","expr":"0 7 * * *","prompt":"brief me","tz":"Europe/Berlin"})));
                 }
                 if text.contains("LONG") {
                     return sse(content_chunks(&"x".repeat(20_000), 9_000));
@@ -1503,7 +1503,7 @@ async fn jobs_run_into_the_inbox_within_budget_and_delegate() {
     let a = user(&db, "e2e").await;
 
     // 1. A due cron job runs as a background run and lands in the inbox.
-    let cron = When::new(Kind::Cron, "*/10 * * * *", "Asia/Kuwait", Utc::now()).unwrap();
+    let cron = When::new(Kind::Cron, "*/10 * * * *", "Europe/Berlin", Utc::now()).unwrap();
     let job = make_schedule(&db, a, "Morning", &cron, "say hi", None).await;
     let mut tx = db::tenant_tx(&db, a).await.unwrap();
     sqlx::query("UPDATE schedules SET next_run_at = now() - interval '1 second' WHERE id = $1")

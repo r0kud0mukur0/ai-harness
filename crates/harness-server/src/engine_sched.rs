@@ -1,6 +1,6 @@
 //! Priority scheduler for engine time.
 //!
-//! The Mac Studio engine serves one request at a time and is shared by every
+//! The engine is assumed to serve one request at a time and is shared by every
 //! user and every background job, so who goes next matters. Slots are handed
 //! out strictly by class: interactive chat first, then scheduled runs, then
 //! subagents, then learning (background review and curator). Within a class,

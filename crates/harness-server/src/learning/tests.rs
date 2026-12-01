@@ -161,10 +161,10 @@ async fn memory_taint_gating_undo_and_approve() {
     // Duplicates are refused; a failing op leaves nothing behind.
     assert!(call(&db, &mut clean, "memory", json!({"target": "memory", "operations": [{"action": "add", "content": "The VM runs Debian 13."}]})).await.is_err());
     let r = call(&db, &mut clean, "memory", json!({"target": "user", "operations": [
-        {"action": "add", "content": "Lives in Kuwait."}, {"action": "patch", "old_text": "no such text", "content": "x"}]})).await;
+        {"action": "add", "content": "Lives in Springfield."}, {"action": "patch", "old_text": "no such text", "content": "x"}]})).await;
     assert!(r.is_err());
     let mut tx = db::tenant_tx(&db, a).await.unwrap();
-    assert!(memory::list(&mut tx, Some("user"), Some("active"), Some("Kuwait")).await.unwrap().is_empty(), "batch must be atomic");
+    assert!(memory::list(&mut tx, Some("user"), Some("active"), Some("Springfield")).await.unwrap().is_empty(), "batch must be atomic");
 }
 
 #[tokio::test]
@@ -262,18 +262,18 @@ async fn prepare_injects_relevant_memory_and_skills() {
     let conv = conversation(&db, a).await;
     let mut r = rl(a, conv, false);
     call(&db, &mut r, "memory", json!({"target": "user", "operations": [{"action": "add", "content": "User's name is Alex."}]})).await.unwrap();
-    call(&db, &mut r, "memory", json!({"target": "memory", "operations": [{"action": "add", "content": "The media server is at 192.168.1.50 running Plex."}]})).await.unwrap();
-    call(&db, &mut r, "skill_manage", json!({"action": "create", "name": "restart-plex", "description": "Use when Plex needs a restart.",
-        "triggers": ["restart plex"], "content": "Run docker restart plex on the media server."})).await.unwrap();
+    call(&db, &mut r, "memory", json!({"target": "memory", "operations": [{"action": "add", "content": "The wiki server is at 10.0.0.20 running Wiki.js."}]})).await.unwrap();
+    call(&db, &mut r, "skill_manage", json!({"action": "create", "name": "restart-wiki", "description": "Use when the wiki needs a restart.",
+        "triggers": ["restart wiki"], "content": "Run docker restart wiki on the wiki server."})).await.unwrap();
     let hub = super::Hub::default();
-    let mut history = vec![ChatMessage::new("system", "Base prompt."), ChatMessage::new("user", "Please restart Plex for me")];
+    let mut history = vec![ChatMessage::new("system", "Base prompt."), ChatMessage::new("user", "Please restart Wiki for me")];
     let got = super::prepare(&db, &hub, a, conv, Uuid::now_v7(), &mut history).await;
     let sys = &history[0].content;
     assert!(got.enabled);
-    assert!(sys.starts_with("Base prompt.") && sys.contains("User's name is Alex.") && sys.contains("192.168.1.50"), "{sys}");
-    assert!(sys.contains("restart-plex") && sys.contains("docker restart plex"), "{sys}");
-    assert_eq!(got.loaded_skills, vec!["restart-plex"]);
-    assert!(got.viewed_skills.contains("restart-plex"));
+    assert!(sys.starts_with("Base prompt.") && sys.contains("User's name is Alex.") && sys.contains("10.0.0.20"), "{sys}");
+    assert!(sys.contains("restart-wiki") && sys.contains("docker restart wiki"), "{sys}");
+    assert_eq!(got.loaded_skills, vec!["restart-wiki"]);
+    assert!(got.viewed_skills.contains("restart-wiki"));
 }
 
 #[tokio::test]
@@ -282,8 +282,8 @@ async fn curator_dedupes_and_ages_skills() {
     let a = user(&db).await;
     let mut tx = db::tenant_tx(&db, a).await.unwrap();
     let p = memory::Provenance { origin: "agent", ..Default::default() };
-    memory::insert(&mut tx, a, "memory", "The NAS is at 192.168.1.60.", &p).await.unwrap();
-    memory::insert(&mut tx, a, "memory", "the nas is at 192.168.1.60", &p).await.unwrap();
+    memory::insert(&mut tx, a, "memory", "The build server is at 10.0.0.30.", &p).await.unwrap();
+    memory::insert(&mut tx, a, "memory", "the build server is at 10.0.0.30", &p).await.unwrap();
     let src = Source { origin: "review", ..Default::default() };
     for (n, days) in [("old-skill", 40), ("stale-skill", 20), ("fresh-skill", 1)] {
         let snap = skills::Snapshot { name: n.into(), category: "general".into(), description: "d".into(), body: "b".into(), state: "active".into(), ..Default::default() };

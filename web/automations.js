@@ -195,7 +195,7 @@ export function openJobEditor({ job = null, onSaved } = {}) {
   const schedule = scheduleFields(() => runPreview());
   const tzInput = h('input', { type: 'text', autocomplete: 'off' });
   const preview = h('p', { class: 'muted small', role: 'status' });
-  const promptInput = h('textarea', { rows: '5', required: true, placeholder: 'What should Burrow do each time? For example: Check the weather in Kuwait City and tell me if I need a jacket.' });
+  const promptInput = h('textarea', { rows: '5', required: true, placeholder: 'What should Burrow do each time? For example: Check the weather in Lisbon and tell me if I need a jacket.' });
   const notify = switchControl('Notify me', true, () => {}, { help: 'Results go to Notifications and your phone.' });
   const maxSteps = h('input', { type: 'number', min: '1', step: '1' });
   const maxTokens = h('input', { type: 'number', min: '1', step: '1' });

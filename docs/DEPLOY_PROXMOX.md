@@ -171,28 +171,13 @@ docker compose version
 
    Leave `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` empty for now and keep `HARNESS_ALLOW_NO_ACCESS=1`. The published port stays on `127.0.0.1`, so nothing outside the VM can reach Burrow yet.
 
-5. Create `deploy/compose.override.yml` so uploaded files, the embedding model and the secrets key survive container upgrades, and so integrations can store API keys and sign-ins:
-
-   ```yaml
-   services:
-     harness:
-       environment:
-         HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
-         HARNESS_SECRETS_KEY_FILE: /data/secrets.key
-       volumes:
-         - harness-data:/data
-
-   volumes:
-     harness-data:
-   ```
-
-   Then add the address people will use to `.env`. You'll set this up in the remote-access guide; you can change it later:
+5. Set the address people will use in `.env`. You'll set this up in the remote-access guide; you can change it later:
 
    ```dotenv
    HARNESS_PUBLIC_URL=https://burrow.example.com
    ```
 
-   `docker compose` loads `compose.override.yml` automatically. When a later guide tells you to pass files with `-f`, add `-f compose.override.yml` too.
+   The supplied `compose.yml` already keeps uploaded files, the embedding model and the secrets key in the `harness-data` volume, and turns on saved secrets (`HARNESS_SECRETS_KEY_FILE=/data/secrets.key`), so integrations can store API keys and sign-ins. You don't need an override file for this.
 
 ## 6. Choose an engine
 
@@ -426,7 +411,7 @@ Run host commands in the Proxmox host shell, VM commands on the Burrow VM. Repla
      --public-dir sandbox/pki --secret-dir sandbox/secrets
    ```
 
-   Copy `deploy/proxmox/provisioner.toml.example` to `sandbox/provisioner.toml` first and edit it: your Proxmox address, node name, `token_id = "burrow@pve!provisioner"`, the host certificate fingerprint (`openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem` on the host), and the file paths under `/opt/burrow/sandbox/` (`secrets/proxmox-token`, `pki/…`, `secrets/…`). Keep `[control] listen = "10.88.0.1:7443"`; Burrow overrides it inside the container. Then check the API: `target/release/harness-provisioner -c sandbox/provisioner.toml ping`.
+   Before running `pki-init`, copy `deploy/proxmox/provisioner.toml.example` to `sandbox/provisioner.toml`. The example already uses `token_id = "burrow@pve!provisioner"` and the file paths under `/opt/burrow/sandbox/` (`secrets/proxmox-token`, `pki/…`, `secrets/…`), so you only need to edit your Proxmox address (`url`), node name and the host certificate fingerprint (`openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem` on the host). Keep `[control] listen = "10.88.0.1:7443"`; Burrow overrides it inside the container. Then check the API: `target/release/harness-provisioner -c sandbox/provisioner.toml ping`.
 
 7. **Template container** (host). Create an unprivileged Debian container (ID 9000 in the example config) on `agentnet` with a temporary second card on `vmbr0` for package installs. Inside it: install the tools you want sandboxes to have, create the `agent` user (UID 1000) and `/workspace` owned by it, copy in `sandboxd`, `sandbox/pki/sandbox-ca.pem` as `/etc/sandboxd/ca.pem`, `sandboxd.toml` as `/etc/sandboxd/config.toml` and `sandboxd.service`, and enable the service. Then clear `/etc/machine-id` and SSH host keys, stop it, remove the temporary card, copy `template.fw` to `/etc/pve/firewall/9000.fw`, run `pct template 9000`, and grant the token read and clone access:
 
@@ -436,25 +421,19 @@ Run host commands in the Proxmox host shell, VM commands on the Burrow VM. Repla
    done
    ```
 
-8. **Connect Burrow** (VM). Replace `deploy/compose.override.yml` with this version, which keeps step 5's settings and adds the sandbox ones. The `sandbox` folder is mounted at the same path inside the container, so the paths in `provisioner.toml` work both on the VM and in the container:
+8. **Connect Burrow** (VM). Create `deploy/compose.override.yml` with the sandbox settings. `docker compose` loads it automatically; when a guide tells you to pass files with `-f`, add `-f compose.override.yml` too. The `sandbox` folder is mounted at the same path inside the container, so the paths in `provisioner.toml` work both on the VM and in the container:
 
    ```yaml
    services:
      harness:
        environment:
-         HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
-         HARNESS_SECRETS_KEY_FILE: /data/secrets.key
          HARNESS_PROVISIONER_CONFIG: /opt/burrow/sandbox/provisioner.toml
          HARNESS_CONTROL_LISTEN: 0.0.0.0:7443
          HARNESS_SANDBOX_USERS: admins
        volumes:
-         - harness-data:/data
          - /opt/burrow/sandbox:/opt/burrow/sandbox:ro
        ports:
          - "10.88.0.1:7443:7443"
-
-   volumes:
-     harness-data:
    ```
 
    The container runs as UID 10001, so let it read the files: `sudo chown -R 10001 /opt/burrow/sandbox`. Recreate with `docker compose up -d harness` and check the log for `sandboxes disabled` errors.
@@ -538,8 +517,8 @@ curl -s http://127.0.0.1:3100/readyz
 - **`engine: false` in `/readyz`:** from the VM, run `curl -s $ENGINE_BASE_URL/models` with the same URL. If that fails, the engine isn't listening on the network or a firewall blocks it. If it works from the VM but not from Burrow, check that you didn't use `localhost`.
 - **Replies fail with a model error:** `HARNESS_DEFAULT_MODEL` must match an ID from `/v1/models` exactly, and the model must support streaming and tools.
 - **Replies are cut off or the model ignores its tools:** raise the engine's context window to 32k tokens or more.
-- **Integrations say "secrets are not enabled" or ask you to set `HARNESS_PUBLIC_URL`:** add `compose.override.yml` from step 5 and set `HARNESS_PUBLIC_URL`, then `docker compose up -d harness`.
-- **Uploaded files disappeared after an upgrade:** `/data` wasn't a volume. Add the override from step 5 before uploading again.
+- **Integrations say "secrets are not enabled" or ask you to set `HARNESS_PUBLIC_URL`:** set `HARNESS_PUBLIC_URL` in `.env` (step 5), make sure your `compose.yml` is current (it sets `HARNESS_SECRETS_KEY_FILE`), then `docker compose up -d harness`.
+- **Uploaded files disappeared after an upgrade:** `/data` wasn't a volume. Installs from an older `compose.yml` lack the `harness-data` volume; `git pull` and recreate with `docker compose up -d` before uploading again.
 - **A changed database password isn't accepted:** the passwords in `.env` are applied only when the Postgres volume is first created. See [Self-hosting: Troubleshooting](SELF_HOSTING.md#troubleshooting).
 - **No VM address in the Proxmox summary:** the guest agent isn't running. `sudo systemctl status qemu-guest-agent` on the VM, and check that **Qemu Agent** is enabled in the VM's **Options**.
 

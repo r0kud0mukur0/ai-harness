@@ -40,7 +40,7 @@ When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: 
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/v1/models` | | OpenAI-style `{data: [{id}]}`: `deepseek-instant`, `deepseek-low` (default), `deepseek-deep`, `deepseek-max` |
+| GET | `/v1/models` | | OpenAI-style `{data: [{id}]}`: the model IDs reported by the configured engine (for example `llama3.1:8b`, `qwen2.5:32b`); the first is the default unless `HARNESS_DEFAULT_MODEL` is set |
 | GET | `/v1/conversations` | `?q=&limit=&before=&archived=&project_id=` | `{data: [conversation], next_before}`, newest first; project UUID filters one project, `none` selects unassigned chats |
 | POST | `/v1/conversations` | `{title?, model?, system_prompt?, project_id?}` | 201 conversation; optional project binding is immutable |
 | GET | `/v1/conversations/{id}` | | `{conversation, messages, active_run_id}`; `messages` is the active branch, root first |
@@ -264,7 +264,7 @@ Downloaded files are private owner files with generated storage IDs and safe bas
 
 ### Settings (environment)
 
-`HARNESS_EGRESS_LISTEN` (e.g. `0.0.0.0:3128`; unset = no proxy, and sandboxes have no internet), `HARNESS_EGRESS_MODE` (`allowlist`\|`denylist`), `HARNESS_EGRESS_PORTS` (default `80,443`), `HARNESS_EGRESS_USER_RULES` (`0` = only admins add rules), `HARNESS_EGRESS_PROXY_URL` (what sandboxes use, default `http://10.88.0.1:3128`), `HARNESS_EGRESS_LOG_DAYS` (default 30), `HARNESS_SECRETS_KEY_FILE` (unset = no secrets), `HARNESS_MCP` (`0` = off), `HARNESS_CONTEXT_TOKENS` (default 200000), `HARNESS_COMPACT_AT` (default 0.5), `HARNESS_COMPACT_MODEL` (default `deepseek-instant`). The sandbox tools are available to admins, to users switched on per user, or to everyone with `HARNESS_SANDBOX_USERS=all` (`none` turns them off).
+`HARNESS_EGRESS_LISTEN` (e.g. `0.0.0.0:3128`; unset = no proxy, and sandboxes have no internet), `HARNESS_EGRESS_MODE` (`allowlist`\|`denylist`), `HARNESS_EGRESS_PORTS` (default `80,443`), `HARNESS_EGRESS_USER_RULES` (`0` = only admins add rules), `HARNESS_EGRESS_PROXY_URL` (what sandboxes use, default `http://10.88.0.1:3128`), `HARNESS_EGRESS_LOG_DAYS` (default 30), `HARNESS_SECRETS_KEY_FILE` (unset = no secrets), `HARNESS_MCP` (`0` = off), `HARNESS_CONTEXT_TOKENS` (default 200000), `HARNESS_COMPACT_AT` (default 0.5), `HARNESS_COMPACT_MODEL` (default: the title model, else the default model). The sandbox tools are available to admins, to users switched on per user, or to everyone with `HARNESS_SANDBOX_USERS=all` (`none` turns them off).
 
 ## Live sync
 
@@ -297,7 +297,7 @@ A generic way for a run to pause until a person allows an action. Any tool can u
 
 Run stream events: `approval.requested` (data = `approval`) and `approval.resolved` (`{approval_id, decision: approved|denied|cancelled|expired, always, by, reason}`). A denied action reaches the model as a failed tool call ("the user denied this action").
 
-**Push hook** (for the notifications workstream): `state.approvals.set_hook(Arc::new(|owner, approval| …))` is called for every new question with the owner's id and the `approval` JSON; send the APNs alert from there. The hook must not block.
+**Notifications.** Every new question is also delivered to the owner's inbox as an "Approval needed" notice, and as a push notification to registered iPhones when APNs is configured.
 
 ## Remote agents (`burrow agent`)
 
@@ -366,6 +366,11 @@ Burrow keeps per-user **memory** (short facts) and **skills** (markdown procedur
 **What goes into the prompt.** Each chat's system prompt gets:
 - A `# Memory` section: all `user` entries, then the most relevant `memory` entries, within `HARNESS_MEMORY_BUDGET_TOKENS`.
 - A `# Skills` section: an index of skills, plus the full text of up to 3 relevant ones, within `HARNESS_SKILLS_BUDGET_TOKENS`.
+
+**Evidence-backed skill changes.** The background review adapts the Propose–Probe–Compose approach from [Google Research Harness²](https://github.com/google-research/harness2). It proposes one skill creation or patch, generates a baseline and a candidate answer to the same recent task, and compares them. Exact supporting excerpts must exist in both answers; ties, missing evidence and probe failures do not promote a skill. A successful comparison still needs approval through the usual learned card, with Undo available afterwards. Web cards include **Compare evidence**, and `GET /v1/learning/experiments` returns the owner's results.
+- Earlier approved comparison lessons from the same project inform later reviews. Evidence follows the conversation's deletion lifecycle and is not shared through project membership.
+- Comparisons yield to interactive work and use the local learning model: one candidate and three bounded calls per review, on top of the proposal call.
+- This is a tool-free adaptation, not the full Harness² benchmark executor. It improves stored skills and guidance, not model weights. Model judgments are heuristics, not proof that code works; probes never execute or replay external actions and never edit permission rules.
 
 ### Endpoints
 
@@ -601,7 +606,7 @@ Completion tasks survive the requesting HTTP/tool future. Transient recording fa
 
 A run that goes over its budget ends as `failed`, with `run.failed {code: "budget_exceeded"}`.
 
-The engine serves one request at a time. Background work uses it one model call at a time, and only while no chat is generating:
+Burrow assumes the engine serves one request at a time, as a typical single-GPU local model server does. Background work uses it one model call at a time, and only while no chat is generating:
 - Jobs run at priority 1 and their subagents at priority 2.
 - When a chat arrives mid-call, the background call is abandoned (`run.preempted`) and redone afterwards.
 - Subagents of a chat count as chat.
@@ -613,16 +618,16 @@ The engine serves one request at a time. Background work uses it one model call 
 | `HARNESS_SCHEDULER` | `1` | `0` turns off the scheduler loop; "run now" still works |
 | `HARNESS_SCHEDULER_TICK_SECS` | `15` | |
 | `HARNESS_AUTONOMY_TOOLS` | `1` | `0` hides `schedule` and `delegate_task` |
-| `HARNESS_DEFAULT_TZ` | `UTC` | set it to `Asia/Kuwait` in production |
-| `HARNESS_JOB_MODEL` | `deepseek-low` | the model for jobs that do not name one |
+| `HARNESS_DEFAULT_TZ` | `UTC` | set it to your IANA time zone, e.g. `Europe/Berlin` |
+| `HARNESS_JOB_MODEL` | unset (the default model) | the model for jobs that do not name one |
 | `HARNESS_JOB_MAX_STEPS` / `_TOKENS` / `_SECONDS` | `12` / `150000` / `1800` | |
 | `HARNESS_SUBAGENT_MAX_STEPS` / `_TOKENS` / `_SECONDS` | `8` / `60000` / `900` | |
 | `HARNESS_SUBAGENT_MAX_PARALLEL` | `3` | |
 | `HARNESS_USER_DAILY_TOKENS` / `HARNESS_USER_DAILY_RUNS` / `HARNESS_USER_MAX_SCHEDULES` | `1500000` / `60` / `25` | per-user defaults; admins can override them per user |
 | `HARNESS_APNS_KEY_FILE` | unset (push off) | path to `AuthKey_XXXXXXXXXX.p8` |
 | `HARNESS_APNS_KEY_ID` | | the 10-character key id; required when the key file is set |
-| `HARNESS_APNS_TEAM_ID` | `YOURTEAMID` | |
-| `HARNESS_APNS_TOPIC` | `com.example.harness` | the app's bundle id |
+| `HARNESS_APNS_TEAM_ID` | built-in placeholder | your Apple Developer team ID |
+| `HARNESS_APNS_TOPIC` | built-in placeholder | your iOS build's bundle ID |
 
 Each device carries its own environment, so TestFlight and App Store builds (`production`) and Xcode debug builds (`sandbox`) can both be registered. The server sends to `api.push.apple.com` or `api.sandbox.push.apple.com` for each device accordingly.
 
@@ -928,7 +933,7 @@ Account demotion, disable and deletion serialize their last-active-admin checks 
 
 ## OpenWebUI import (CLI)
 
-`harness import-openwebui --source-url postgres://…/restored_owui [--dry-run] [--model-map fast=deepseek-instant,…] [--report report.json]` reads a database restored from OpenWebUI's `pg_dump` (never the live one) and writes into Burrow's `DATABASE_URL`. Re-runnable: every row keeps its OpenWebUI id in `legacy_id`, so a second run updates instead of duplicating. See `importer-handover.md` for the cutover runbook.
+`harness import-openwebui --source-url postgres://…/restored_owui [--dry-run] [--model-map fast=my-small-model,…] [--report report.json]` reads a database restored from OpenWebUI's `pg_dump` (never the live one) and writes into Burrow's `DATABASE_URL`. Re-runnable: every row keeps its OpenWebUI id in `legacy_id`, so a second run updates instead of duplicating. See `importer-handover.md` for the cutover runbook.
 
 The importer's legacy model aliases and `deepseek-low` fallback apply only to historical imports. Live new conversations continue to use the configured or engine-discovered default when no model or preset is selected.
 
@@ -1078,7 +1083,7 @@ Token usage is split into measured (provider-reported), estimated (byte-counted)
 
 ```sh
 burrow activity list --source meeting --status completed --limit 20 --json
-burrow activity recap --month 2026-11 --tz Asia/Kuwait
+burrow activity recap --month 2026-11 --tz Europe/Berlin
 burrow activity export --month 2026-11 --out harness-recap-2026-11.json
 ```
 
@@ -1095,7 +1100,8 @@ Project goals: `burrow plan list --project PROJECT_ID` lists one project; withou
 
 ### Provider delegation and comparison evidence
 
-- `delegate_agent` model/MCP tool: `{provider: "claude"|"codex"|"deepseek", prompt: string, mode?: "consult"|"work"}`.
+- `delegate_agent` model/MCP tool: `{role?: "consultant"|"planner"|"coder"|"reviewer"|"qa", provider?: "claude"|"codex"|"deepseek", prompt: string, mode?: "consult"|"work"}`.
+  The provider id `deepseek` means the server's local model, whatever model the engine runs. A `role` uses the chain configured in `HARNESS_DELEGATE_ROLES` and always ends with the local model.
   Consultation returns text; work mode edits and tests the current owner-controlled VM project.
   Input is capped at 48 KB (24 KB for a local coding worker); workers cannot delegate again.
 - `POST /v1/provider-bridge/completions`: `{prompt: string}` with a separate `hpb_` bearer capability;

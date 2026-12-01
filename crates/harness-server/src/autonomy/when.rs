@@ -7,7 +7,7 @@ use anyhow::{Context, anyhow, bail};
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 
-/// Shortest allowed gap between two runs of one job (the Mac serves one request at a time).
+/// Shortest allowed gap between two runs of one job (the engine may serve only one request at a time).
 pub const MIN_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +43,7 @@ impl FromStr for Kind {
 }
 
 pub fn parse_tz(tz: &str) -> anyhow::Result<Tz> {
-    tz.trim().parse::<Tz>().map_err(|_| anyhow!("unknown time zone {tz:?} (use an IANA name like Asia/Kuwait)"))
+    tz.trim().parse::<Tz>().map_err(|_| anyhow!("unknown time zone {tz:?} (use an IANA name like Europe/Berlin)"))
 }
 
 /// `"90s"`, `"15m"`, `"2h"`, `"1d"`, `"1h30m"` or plain seconds.
@@ -250,8 +250,8 @@ mod tests {
     #[test]
     fn cron_in_time_zone() {
         let anchor = utc("2026-11-27T10:00:00Z");
-        // 07:00 in Kuwait (UTC+3) is 04:00 UTC.
-        let w = When::new(Kind::Cron, "0 7 * * *", "Asia/Kuwait", anchor).unwrap();
+        // 07:00 in Istanbul (UTC+3, no DST) is 04:00 UTC.
+        let w = When::new(Kind::Cron, "0 7 * * *", "Europe/Istanbul", anchor).unwrap();
         assert_eq!(w.next_after(anchor), Some(utc("2026-11-28T04:00:00Z")));
         let up = w.upcoming(anchor, 3);
         assert_eq!(up.len(), 3);
@@ -264,14 +264,14 @@ mod tests {
     #[test]
     fn once_and_rrule() {
         let anchor = utc("2026-11-27T10:00:00Z");
-        let w = When::new(Kind::Once, "2026-12-01T07:30", "Asia/Kuwait", anchor).unwrap();
+        let w = When::new(Kind::Once, "2026-12-01T07:30", "Europe/Istanbul", anchor).unwrap();
         assert_eq!(w.next_after(anchor), Some(utc("2026-12-01T04:30:00Z")));
         assert_eq!(w.next_after(utc("2026-12-02T00:00:00Z")), None);
-        let w = When::new(Kind::Once, "2026-12-01T07:30:00Z", "Asia/Kuwait", anchor).unwrap();
+        let w = When::new(Kind::Once, "2026-12-01T07:30:00Z", "Europe/Istanbul", anchor).unwrap();
         assert_eq!(w.next_after(anchor), Some(utc("2026-12-01T07:30:00Z")));
 
-        let w = When::new(Kind::Rrule, "FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=8;BYMINUTE=0;BYSECOND=0", "Asia/Kuwait", anchor).unwrap();
-        // 27/11/2026 is a Friday: next Monday 30/11 08:00 Kuwait = 05:00 UTC.
+        let w = When::new(Kind::Rrule, "FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=8;BYMINUTE=0;BYSECOND=0", "Europe/Istanbul", anchor).unwrap();
+        // 27/11/2026 is a Friday: next Monday 30/11 08:00 Istanbul = 05:00 UTC.
         assert_eq!(w.next_after(anchor), Some(utc("2026-11-30T05:00:00Z")));
         assert_eq!(w.upcoming(anchor, 2)[1], utc("2026-12-03T05:00:00Z"));
         assert!(When::new(Kind::Rrule, "FREQ=MINUTELY", "UTC", anchor).is_err());

@@ -411,7 +411,7 @@ pub fn month_bounds(month: &str, tz: Option<&str>) -> ApiResult<(Period, Period,
         None => Tz::UTC,
         Some(name) => name
             .parse()
-            .map_err(|_| ApiError::BadRequest(format!("unknown timezone {name:?}; use an IANA name like Asia/Kuwait or UTC")))?,
+            .map_err(|_| ApiError::BadRequest(format!("unknown timezone {name:?}; use an IANA name like Europe/Berlin or UTC")))?,
     };
     let (next_year, next_month) = if month_num == 12 { (year + 1, 1) } else { (year, month_num + 1) };
     let (prev_year, prev_month) = if month_num == 1 { (year - 1, 12) } else { (year, month_num - 1) };
@@ -611,8 +611,8 @@ mod tests {
 
     #[test]
     fn month_boundaries_timezone() {
-        // November in Asia/Kuwait (UTC+3, no DST) starts at Oct 31 21:00 UTC.
-        let (c, p) = bounds("2026-11", Some("Asia/Kuwait"));
+        // November in Europe/Istanbul (UTC+3, no DST) starts at Oct 31 21:00 UTC.
+        let (c, p) = bounds("2026-11", Some("Europe/Istanbul"));
         assert_eq!(c.start, Utc.with_ymd_and_hms(2026, 10, 31, 21, 0, 0).unwrap());
         assert_eq!(c.end, Utc.with_ymd_and_hms(2026, 11, 30, 21, 0, 0).unwrap());
         assert_eq!(p.end, c.start);

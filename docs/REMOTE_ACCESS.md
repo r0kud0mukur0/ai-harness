@@ -19,7 +19,7 @@ If you're unsure, pick **Tailscale** for a personal server and **Cloudflare Tunn
 
 You can combine options. When `HARNESS_TAILSCALE=1` and Cloudflare Access are both configured, a request that didn't come through Tailscale is checked against Access instead of being refused.
 
-All commands below run in the repository's `deploy/` directory on the Burrow host unless stated otherwise. If you created a `compose.override.yml` (as in the [Proxmox guide](DEPLOY_PROXMOX.md)), add `-f compose.override.yml` to every command that lists `-f` files, because Compose only loads the override automatically when you pass no `-f` at all.
+All commands below run in the repository's `deploy/` directory on the Burrow host unless stated otherwise. If you created a `compose.override.yml` (for example for sandboxes in the [Proxmox guide](DEPLOY_PROXMOX.md)), add `-f compose.override.yml` to every command that lists `-f` files, because Compose only loads the override automatically when you pass no `-f` at all.
 
 ---
 

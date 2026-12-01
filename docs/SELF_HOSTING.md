@@ -4,7 +4,7 @@
 
 - A Linux host with Docker Engine and the Docker Compose plugin.
 - At least 2 GB RAM for the Burrow server and Postgres. The inference engine, its models, and optional services need additional memory.
-- An OpenAI-compatible inference engine reachable from the server. It must provide `/v1/models` and streaming `/v1/chat/completions`.
+- An OpenAI-compatible inference engine reachable from the server. It must provide `/v1/models` and streaming `/v1/chat/completions`, and the model must support tool calls and a context window of at least 32k tokens (each request carries roughly 20,000 characters of instructions and tool descriptions).
 - Git to fetch and update the repository.
 
 Ollama, llama.cpp server, vLLM, LM Studio, and hosted OpenAI-compatible APIs can provide the engine. The engine can run on the same host, another machine on the LAN, or a hosted service.
@@ -27,7 +27,7 @@ Run these commands from the repository's `deploy/` directory.
    chmod 600 .env
    ```
 
-3. Edit `.env`. Replace both `change-me` database passwords. Set `ENGINE_BASE_URL`, set or clear `ENGINE_API_KEY`, and choose the model settings described below. Keep the Cloudflare Access values empty for a loopback-only installation.
+3. Edit `.env`. Replace both `change-me` database passwords. Set `ENGINE_BASE_URL`, set `ENGINE_API_KEY` if your engine needs a key (leave it empty otherwise), and choose the model settings described below. Set `HARNESS_PUBLIC_URL` once you know the address people will use. Keep the Cloudflare Access values empty for a loopback-only installation.
 
 4. Build and start Postgres and Burrow:
 
@@ -153,6 +153,81 @@ The Docker image sets `HARNESS_BIND=0.0.0.0:3100`, `ENGINE_KEY_FILE=/run/secrets
 | `CLOUDFLARE_DNS_TOKEN_FILE` | Unset | File containing the Cloudflare API token used for DNS-01 certificate issuance and renewal. |
 | `HARNESS_ACME_AGREE_TOS` | Unset | Set to `1` to accept the Let's Encrypt Subscriber Agreement and allow certificate issuance. |
 | `HARNESS_ACME_STAGING` | Unset | Set to `1` to use Let's Encrypt's staging environment while testing. Unset uses production. |
+| `HARNESS_ALLOW_RLS_BYPASS` | Unset | Set to `1` only to let the server start with a database role that is a superuser or has `BYPASSRLS`. That turns off per-user isolation; don't use it in production. |
+
+### Sign in with Google or Apple
+
+Both are optional; email and password accounts always work. Admins choose who may sign in with Google under **Settings → Sign-in options**.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_GOOGLE_CLIENT_FILE` | Unset (Google sign-in off) | JSON file with `{"client_id", "client_secret"}`, or the OAuth client file Google Cloud Console downloads. Create a **Web application** client whose authorized redirect URI is `<HARNESS_PUBLIC_URL>/oauth/google/login/callback`. Requires `HARNESS_PUBLIC_URL`. Mount the file into the container; never commit it. |
+| `HARNESS_OIDC_ISSUER` | `https://accounts.google.com` | OpenID Connect issuer for that client. Leave it unset for Google. |
+| `HARNESS_APPLE_AUDIENCES` | Unset (Sign in with Apple off) | Comma-separated bundle IDs of your iOS build. Turns on Sign in with Apple for the app. |
+| `HARNESS_APPLE_TEAM_ID`, `HARNESS_APPLE_KEY_ID`, `HARNESS_APPLE_KEY_FILE` | Unset | Your Apple Developer team ID, the Sign in with Apple key's ID and its `.p8` file. Set all three or none. With them, the server keeps Apple's refresh token so deleting an account also revokes the Apple link. |
+
+### Automations, subagents and delegation
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_DEFAULT_TZ` | `UTC` | Time zone for automations that don't name one. Use your IANA time zone, for example `Europe/Berlin`. |
+| `HARNESS_SCHEDULER` | `1` | `0` turns off the scheduler loop; **Run now** still works. |
+| `HARNESS_SCHEDULER_TICK_SECS` | `15` | How often the scheduler checks for due jobs (1 to 300). |
+| `HARNESS_AUTONOMY_TOOLS` | `1` | `0` hides the `schedule` and `delegate_task` tools from models. |
+| `HARNESS_JOB_MODEL` | Unset (the default model) | Model for jobs that don't name one. |
+| `HARNESS_JOB_MAX_STEPS` / `_TOKENS` / `_SECONDS` | `12` / `150000` / `1800` | Budget of one scheduled job run. Steps are limited to 1 to 50. |
+| `HARNESS_SUBAGENT_MAX_STEPS` / `_TOKENS` / `_SECONDS` | `8` / `60000` / `900` | Budget of one subagent. Steps are limited to 1 to 50. |
+| `HARNESS_SUBAGENT_MAX_PARALLEL` | `3` | Subagents one task may run at the same time (1 to 10). |
+| `HARNESS_USER_DAILY_TOKENS` / `HARNESS_USER_DAILY_RUNS` / `HARNESS_USER_MAX_SCHEDULES` | `1500000` / `60` / `25` | Per-user defaults for background work; admins can override them per user. |
+| `HARNESS_DELEGATE_ROLES` | Unset | JSON map from a delegation role (`consultant`, `planner`, `coder`, `reviewer`, `qa`) to an ordered list of `"provider:model"` entries, where the provider is `claude` or `codex`. For example `{"reviewer":["claude:claude-opus-5-5","codex:gpt-5.6-sol"],"coder":["codex:gpt-5.6-sol"]}`. Every chain ends with the local model (provider id `deepseek`: the server's own engine, whatever model it runs), so a role still answers if the cloud CLIs fail. Unset means every role uses the local model. See [provider CLIs](../deploy/PROVIDER-CLIS.md). |
+
+`HARNESS_MAX_CONCURRENT_RUNS` (above) limits how many replies reach the engine at once. Background work (jobs, subagents and learning reviews) uses the engine only while no chat is generating.
+
+### Files and embeddings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_EMBED_MODEL_DIR` | Unset | Folder that already holds the `intfloat/multilingual-e5-small` model files. Unset downloads them (about 470 MB) into `<HARNESS_DATA_DIR>/models/` on first use. |
+| `HARNESS_EMBEDDER` | Unset | `hashing` swaps the embedding model for a simple test embedding. For tests only; retrieval quality is poor. |
+
+### iPhone push notifications (APNs)
+
+Only needed if you build and publish your own iOS app.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_APNS_KEY_FILE` | Unset (push off) | Path to the APNs `AuthKey_XXXXXXXXXX.p8` key. |
+| `HARNESS_APNS_KEY_ID` | Required with the key file | The key's 10-character ID. |
+| `HARNESS_APNS_TEAM_ID` | Built-in placeholder | Your Apple Developer team ID. |
+| `HARNESS_APNS_TOPIC` | Built-in placeholder | Your iOS build's bundle ID. |
+
+### Sandbox egress proxy and context
+
+Sandboxes (see [Deploying on Proxmox VE](DEPLOY_PROXMOX.md), section 11) have no internet access unless the egress proxy runs. It listens on the sandbox network and lets each user's sandbox reach only what their rules allow, never private, loopback or link-local addresses.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_EGRESS_LISTEN` | Unset (no proxy) | Proxy listen address inside the container, for example `0.0.0.0:3128`. Publish it on the sandbox network the same way as the control port, for example `"10.88.0.1:3128:3128"` under `ports`. |
+| `HARNESS_EGRESS_MODE` | `allowlist` | `allowlist` (only listed hosts) or `denylist` (everything except listed hosts). |
+| `HARNESS_EGRESS_PORTS` | `80,443` | Destination ports the proxy allows. |
+| `HARNESS_EGRESS_USER_RULES` | On | `0` lets only admins add rules. |
+| `HARNESS_EGRESS_PROXY_URL` | `http://10.88.0.1:3128` | The proxy address sandboxes are told to use. |
+| `HARNESS_EGRESS_LOG_DAYS` | `30` | Days to keep the per-user egress log. |
+| `HARNESS_MCP` | On | `0` turns off MCP connectors. |
+| `HARNESS_CONTEXT_TOKENS` | `200000` | Context size Burrow plans for when it compacts long conversations. |
+| `HARNESS_COMPACT_AT` | `0.5` | Fraction of the context (0.1 to 0.95) at which older history is summarized. |
+| `HARNESS_COMPACT_MODEL` | Unset (title model, else default model) | Model that writes those summaries. |
+
+The rule for port 3128 is already in `deploy/proxmox/cluster.fw.fragment`.
+
+### Provider bridge
+
+Lets the official Claude Code and Codex CLIs in a project terminal ask the local model through `delegate_agent`. See [provider CLIs](../deploy/PROVIDER-CLIS.md) for the full setup.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_PROVIDER_BRIDGE_URL` | Unset (bridge off) | HTTPS Burrow endpoint ending in `/v1/provider-bridge/completions`, without credentials. |
+| `HARNESS_PROVIDER_BRIDGE_UPSTREAM` | Unset | For a tunnel-gated server: the API container's own LAN TLS listener, for example `127.0.0.1:8443`. The egress proxy then routes `harness-provider.internal` to it. |
 
 ## Exposing it safely
 
@@ -167,22 +242,17 @@ The default port mapping is `127.0.0.1:3100:3100`. It accepts connections from t
 
 ## Persistent data and secrets
 
-The supplied `compose.yml` keeps the database in the `pgdata` volume and certificates in the `harness-tls` volume. Uploaded files, the embedding model and the secrets key live under `/data` in the Burrow container, which is not a volume by default and is lost when the container is recreated. Add a `deploy/compose.override.yml` to keep them and to turn on saved secrets:
+The supplied `compose.yml` keeps three volumes:
 
-```yaml
-services:
-  harness:
-    environment:
-      HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
-      HARNESS_SECRETS_KEY_FILE: /data/secrets.key
-    volumes:
-      - harness-data:/data
+- `pgdata`: the database.
+- `harness-data`, mounted at `/data`: uploaded files, the downloaded embedding model and the secrets key. Compose sets `HARNESS_SECRETS_KEY_FILE=/data/secrets.key`, so saved API keys and integration sign-ins work out of the box; the key is created on first start.
+- `harness-tls`, mounted at `/data/tls`: the optional LAN listener's certificate and ACME account.
 
-volumes:
-  harness-data:
-```
+Set `HARNESS_PUBLIC_URL` in `.env` to the address people use, such as `https://burrow.example.com`. Sign-in callbacks and integration sign-in return there.
 
-Set `HARNESS_PUBLIC_URL` in `.env` to the address people use, such as `https://burrow.example.com`. Docker Compose loads `compose.override.yml` automatically when you run `docker compose` without `-f`. When you name files with `-f` (Tailscale, Caddy, Cloudflare), add `-f compose.override.yml` as well.
+Installs made with an older `compose.yml` had no `harness-data` volume and needed a `compose.override.yml` for it. After `git pull` the base file provides the same volume and key path, so such an override still works but is no longer needed for this. For other settings, add a `deploy/compose.override.yml`: Docker Compose loads it automatically when you run `docker compose` without `-f`. When you name files with `-f` (Tailscale, Caddy, Cloudflare), add `-f compose.override.yml` as well.
+
+The Compose project is called `ai-harness`, the image `ai-harness:latest`, the server binary `harness` and the default Tailscale machine name `ai-harness`. These are the project's earlier names, kept so existing installs keep their volumes and addresses.
 
 ## Web search
 
@@ -225,7 +295,7 @@ docker compose cp postgres:/tmp/harness.pgdump ./harness.pgdump
 docker compose exec -T postgres rm /tmp/harness.pgdump
 ```
 
-The dump contains accounts, sessions, conversations, messages, memories, automations and invites. Protect it like other user data. Also back up the secrets key (`/data/secrets.key` with the override above); saved API keys and integration sign-ins can't be decrypted without it. Uploaded files are in the same `/data` volume. Back up any separately configured TLS or sandbox state as well.
+The dump contains accounts, sessions, conversations, messages, memories, automations and invites. Protect it like other user data. Also back up the secrets key (`/data/secrets.key`); saved API keys and integration sign-ins can't be decrypted without it. Uploaded files are in the same `/data` volume. Back up any separately configured TLS or sandbox state as well.
 
 To copy the secrets key out of the container:
 

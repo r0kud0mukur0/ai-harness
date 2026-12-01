@@ -1,3 +1,5 @@
+# The project name (ai-harness) and image name (ai-harness:latest) are the
+# project's older names. They are kept so existing installs keep their volumes.
 name: ai-harness
 
 services:
@@ -41,6 +43,12 @@ services:
       # verification; it does not disable JWT checks when CF_ACCESS_* are set.
       # Keep the published port on loopback unless a trusted gate protects it.
       HARNESS_ALLOW_NO_ACCESS: ${HARNESS_ALLOW_NO_ACCESS:-1}
+      # Absolute address people use, e.g. https://burrow.example.com. Needed
+      # for sign-in callbacks and integration (connector) sign-in.
+      HARNESS_PUBLIC_URL: ${HARNESS_PUBLIC_URL:-}
+      # Key that encrypts saved API keys and integration sign-ins. Created on
+      # first start inside the harness-data volume. Back it up.
+      HARNESS_SECRETS_KEY_FILE: ${HARNESS_SECRETS_KEY_FILE:-/data/secrets.key}
 
       # Optional LAN HTTPS listener. Also uncomment its port and secret below.
       # HARNESS_LAN_BIND: ${HARNESS_LAN_BIND:-0.0.0.0:8443}
@@ -58,8 +66,10 @@ services:
       - "127.0.0.1:3100:3100"
       # Optional LAN HTTPS listener; use the Docker host's actual LAN address:
       # - "192.168.1.50:443:8443"
-    # Persist the LAN certificate, private key, and ACME account if enabled.
     volumes:
+      # Uploaded files, the downloaded embedding model and the secrets key.
+      - harness-data:/data
+      # The LAN certificate, private key, and ACME account, if enabled.
       - harness-tls:/data/tls
     # secrets:
     #   - cloudflare_dns_token
@@ -74,6 +84,7 @@ services:
 
 volumes:
   pgdata:
+  harness-data:
   harness-tls:
 
 # Required only for the optional LAN HTTPS listener. The file must contain

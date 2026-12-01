@@ -27,7 +27,7 @@ async fn mock(first_tool: Option<(&str, Value)>) -> Mock {
             let next = if tool_count == 0 && first_tool.is_some() {
                 first_tool
             } else if tool_count < 1 + usize::from(first_tool.is_some()) {
-                Some(("memory".into(), json!({"target":"memory","operations":[{"action":"add","content":"The office is in Kuwait."}]})))
+                Some(("memory".into(), json!({"target":"memory","operations":[{"action":"add","content":"The office is in Springfield."}]})))
             } else { None };
             let (delta, finish) = match next {
                 Some((name, args)) => (json!({"tool_calls":[{"index":0,"id":format!("call_{tool_count}"),"type":"function","function":{"name":name,"arguments":args.to_string()}}]}), "tool_calls"),
@@ -123,7 +123,7 @@ async fn cleanup(pool: &PgPool, rag: &Rag, owner: Uuid, files: &[Uuid]) {
 async fn automatic_document_context_stages_memory_but_clean_user_applies() {
     let Some((_guard, pool, rag)) = setup().await else { return };
     let owner = user(&pool, "rag-run-clean").await;
-    let f = upload_ready(&rag, owner, "office.txt", "The office is in Kuwait.", None).await;
+    let f = upload_ready(&rag, owner, "office.txt", "The office is in Springfield.", None).await;
     let mock = mock(None).await;
     let state = state(pool.clone(), rag.clone(), &mock.base).await;
     for (scope, expected) in [(Scope::new(vec![f], vec![]), "pending"), (Scope::default(), "applied")] {
@@ -175,8 +175,8 @@ async fn document_tools_persist_private_context_before_next_inference() {
     let Some((_guard, pool, rag)) = setup().await else { return };
     let owner = user(&pool, "rag-run-tools").await;
     let kb = create_kb(&pool, owner, "Office").await;
-    let f = upload_ready(&rag, owner, "office.txt", "Kuwait office <private>TOOL_SECRET</private>", Some(kb)).await;
-    for (name, args) in [("kb_search", json!({"query":"Kuwait office"})), ("read_document", json!({"file_id":f}))] {
+    let f = upload_ready(&rag, owner, "office.txt", "Springfield office <private>TOOL_SECRET</private>", Some(kb)).await;
+    for (name, args) in [("kb_search", json!({"query":"Springfield office"})), ("read_document", json!({"file_id":f}))] {
         let mock = mock(Some((name, args))).await;
         let state = state(pool.clone(), rag.clone(), &mock.base).await;
         let spec = spec(&pool, owner, Scope::default()).await;

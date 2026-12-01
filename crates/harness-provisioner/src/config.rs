@@ -1,11 +1,11 @@
-//! `provisioner.toml` (on the AI VM: `/opt/ai-harness/provisioner.toml`).
+//! `provisioner.toml` (on the Burrow VM, e.g. `/opt/burrow/sandbox/provisioner.toml`).
 //!
 //! ```toml
 //! [proxmox]
-//! url = "https://192.168.1.20:8006"
+//! url = "https://10.0.0.10:8006"
 //! node = "pve"
-//! token_id = "harness@pve!provisioner"
-//! token_secret_file = "/opt/ai-harness/secrets/proxmox-token"
+//! token_id = "burrow@pve!provisioner"
+//! token_secret_file = "/opt/burrow/sandbox/secrets/proxmox-token"
 //! fingerprint_sha256 = "AB:CD:..."
 //!
 //! [sandbox]
@@ -13,10 +13,10 @@
 //!
 //! [control]
 //! listen = "10.88.0.1:7443"
-//! ca_cert = "/opt/ai-harness/pki/sandbox-ca.pem"
-//! ca_key = "/opt/ai-harness/secrets/sandbox-ca.key"
-//! server_cert = "/opt/ai-harness/pki/control.pem"
-//! server_key = "/opt/ai-harness/secrets/control.key"
+//! ca_cert = "/opt/burrow/sandbox/pki/sandbox-ca.pem"
+//! ca_key = "/opt/burrow/sandbox/secrets/sandbox-ca.key"
+//! server_cert = "/opt/burrow/sandbox/pki/control.pem"
+//! server_key = "/opt/burrow/sandbox/secrets/control.key"
 //! ```
 
 use std::net::SocketAddr;

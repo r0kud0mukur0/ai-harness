@@ -211,7 +211,7 @@ export function openActivity({ container, onOpenConversation, onOpenMeetings, on
     monthInput.className = 'input';
     tzInput.className = 'input';
     const tzList = h('datalist', { id: 'recap-tz-list' },
-      ...['UTC', browserTz, 'Asia/Kuwait', 'Europe/London', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo']
+      ...['UTC', browserTz, 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo']
         .filter((v, i, a) => a.indexOf(v) === i)
         .map((tz) => h('option', { value: tz })));
     const goBtn = h('button', { class: 'btn', type: 'button', text: 'Show recap' });

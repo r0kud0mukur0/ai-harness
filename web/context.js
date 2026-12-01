@@ -83,30 +83,55 @@ export function openProviderSignIn(name, onChanged) {
     catch (e) { if (alive()) toast(e.message); }
     finally { busy = false; }
   };
+
+  // Built once. Polling only updates text and links, so typing in the code box
+  // is never interrupted.
+  const statusEl = h('p', { class: 'provider-status' });
+  const detailEl = h('pre', { class: 'workspace-code' });
+  const detailBox = h('details', { class: 'provider-detail' }, h('summary', { text: 'Technical details' }), detailEl);
+  const linkEl = h('a', { target: '_blank', rel: 'noopener noreferrer', class: 'btn primary', text: 'Open sign-in page' });
+  const waitingEl = h('p', { class: 'muted', text: 'Waiting for the sign-in link…' });
+  const copyLink = btn('Copy link', () => { if (linkEl.href) copyText(linkEl.href); });
+  const linkRow = h('div', { class: 'provider-actions' }, linkEl, copyLink);
+  const codeValue = h('strong', { class: 'mono' });
+  const codeRow = h('p', { class: 'provider-code' }, 'Code to enter: ', codeValue, ' ', btn('Copy', () => copyText(codeValue.textContent)));
+  const input = h('input', { type: 'text', class: 'provider-code-input', placeholder: 'Paste the code from the website', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Code from the website' });
+  const send = h('form', { class: 'provider-code-form' }, input, h('button', { class: 'btn primary', type: 'submit', text: 'Send code' }));
+  send.addEventListener('submit', (e) => { e.preventDefault(); const text = input.value; if (!text.trim()) return; input.value = ''; call('/login/input', { method: 'POST', body: { text } }); });
+  const screenEl = h('pre', { class: 'workspace-code' });
+  const keys = h('div', { class: 'modal-actions' }, ...[['↑', 'up'], ['↓', 'down'], ['Enter', 'enter'], ['Esc', 'escape']].map(([t, key]) => btn(t, () => call('/login/input', { method: 'POST', body: { key } }), { 'aria-label': key })));
+  const loginEl = h('div', { class: 'provider-login' },
+    h('h3', { text: '1. Approve on the website' }), waitingEl, linkRow, codeRow,
+    h('h3', { text: '2. Paste the code, if the website shows one' }), send,
+    h('details', { class: 'provider-detail' }, h('summary', { text: 'Sign-in screen' }), screenEl, keys),
+    h('div', { class: 'modal-actions' }, btn('Cancel sign-in', () => call('/login', { method: 'DELETE' }))));
+  const idleActions = h('div', { class: 'modal-actions' });
+
   function render(s) {
     clearTimeout(timer);
     const login = s.login?.active ? s.login : null;
-    const nodes = [h('p', { text: `Status: ${!s.installed ? 'Not installed' : s.signed_in ? 'Signed in' : 'Not signed in'}${s.version ? ` · ${s.version}` : ''}` })];
-    if (s.detail) nodes.push(h('pre', { class: 'workspace-code', text: s.detail }));
+    statusEl.textContent = `${!s.installed ? 'Not installed' : s.signed_in ? 'Signed in' : login ? 'Signing in…' : 'Not signed in'}${s.version ? ` · ${s.version}` : ''}`;
+    detailEl.textContent = s.detail || '';
+    detailBox.hidden = !s.detail;
     if (login) {
-      nodes.push(h('h3', { text: '1. Approve on the website' }));
-      if (!login.urls.length) nodes.push(h('p', { class: 'muted', text: 'Waiting for the sign-in link…' }));
-      for (const url of login.urls) nodes.push(h('p', {}, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'btn primary', text: 'Open sign-in page' }), ' ', h('span', { class: 'muted small', text: url })));
-      if (login.code) nodes.push(h('p', {}, 'Code to enter: ', h('strong', { class: 'mono', text: login.code }), ' ', btn('Copy', () => copyText(login.code))));
-      const input = h('input', { type: 'text', placeholder: 'Paste the code from the website', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Code from the website' });
-      const send = h('form', { class: 'settings-row' }, input, h('button', { class: 'btn', type: 'submit', text: 'Send code' }));
-      send.addEventListener('submit', (e) => { e.preventDefault(); const text = input.value; if (!text.trim()) return; input.value = ''; call('/login/input', { method: 'POST', body: { text } }); });
-      nodes.push(h('h3', { text: '2. Paste the code if asked' }), send);
-      nodes.push(h('details', {}, h('summary', { text: 'Sign-in screen' }), h('pre', { class: 'workspace-code', text: login.screen || '(empty)' }),
-        h('div', { class: 'modal-actions' }, ...[['↑', 'up'], ['↓', 'down'], ['Enter', 'enter'], ['Esc', 'escape']].map(([t, key]) => btn(t, () => call('/login/input', { method: 'POST', body: { key } }), { 'aria-label': key })))));
-      nodes.push(h('div', { class: 'modal-actions' }, btn('Cancel sign-in', () => call('/login', { method: 'DELETE' }))));
+      const url = login.urls[0] || '';
+      waitingEl.hidden = !!url;
+      linkRow.hidden = !url;
+      if (url && linkEl.getAttribute('href') !== url) linkEl.setAttribute('href', url);
+      codeRow.hidden = !login.code;
+      if (login.code) codeValue.textContent = login.code;
+      screenEl.textContent = login.screen || '(empty)';
       timer = setTimeout(() => { if (alive() && !busy) call(''); }, 2000);
     } else if (s.installed) {
-      nodes.push(h('div', { class: 'modal-actions' },
+      idleActions.replaceChildren(
         btn(s.signed_in ? 'Sign in with another account' : 'Sign in', () => call('/login', { method: 'POST' }), { class: 'btn primary' }),
-        s.signed_in ? btn('Sign out', () => { if (confirm(`Sign out of ${providerName(name)}? Projects cannot use it until you sign in again.`)) call('/logout', { method: 'POST' }); }, { class: 'btn danger' }) : ''));
+        s.signed_in ? btn('Sign out', () => { if (confirm(`Sign out of ${providerName(name)}? Projects cannot use it until you sign in again.`)) call('/logout', { method: 'POST' }); }, { class: 'btn danger' }) : '');
     }
-    body.replaceChildren(...nodes);
+    const want = [statusEl, ...(login ? [loginEl] : s.installed ? [idleActions] : []), detailBox];
+    if (want.length !== body.children.length || want.some((n, i) => body.children[i] !== n)) {
+      body.replaceChildren(...want);
+      if (login && !input.value) input.focus();
+    }
   }
   body.textContent = 'Checking your workspace…';
   call('');

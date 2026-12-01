@@ -35,4 +35,4 @@ runcmd:
   - ufw --force enable
   - dpkg-reconfigure -f noninteractive unattended-upgrades
   # The code. Change the URL if you use a fork.
-  - git clone https://github.com/r0kud0mukur0/burrow.git /opt/ai-harness
+  - git clone https://github.com/r0kud0mukur0/burrow.git /opt/burrow

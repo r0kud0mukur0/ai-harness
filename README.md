@@ -24,6 +24,8 @@ Burrow is a self-hosted, multi-user AI chat and agent platform written in Rust. 
 
 ## Quick start
 
+**You need a model server first.** Burrow does not run models itself. Point it at any OpenAI-compatible engine with streaming `/v1/chat/completions`, whose model supports **tool calls** and a context window of **at least 32k tokens**: for example [Ollama](https://ollama.com) (`ollama pull <model>`, then raise `OLLAMA_CONTEXT_LENGTH` to 32768), llama.cpp server (`--jinja -c 32768`) or vLLM on your own hardware, or a hosted API such as OpenRouter. [Choosing an engine](docs/SELF_HOSTING.md#choosing-an-engine) has the details.
+
 1. Clone the repository and enter its deployment directory:
 
    ```sh
@@ -31,11 +33,14 @@ Burrow is a self-hosted, multi-user AI chat and agent platform written in Rust. 
    cd burrow/deploy
    ```
 
-2. Copy `.env.example` to `.env`, then fill in the database passwords and engine settings:
+2. Copy `.env.example` to `.env`:
 
    ```sh
    cp .env.example .env
+   chmod 600 .env
    ```
+
+   Then edit it: replace both `change-me` database passwords, set `ENGINE_BASE_URL` to your engine (the default is Ollama on the Docker host), and set `ENGINE_API_KEY` if the engine needs a key (leave it empty for a local engine without one). Optionally set `HARNESS_DEFAULT_MODEL` to one of the engine's model IDs.
 
 3. Build and start the services:
 
@@ -59,6 +64,7 @@ Burrow is a self-hosted, multi-user AI chat and agent platform written in Rust. 
 - [Deploying on DigitalOcean](docs/DEPLOY_DIGITALOCEAN.md): a cloud Droplet for a personal server or a public demo.
 - [Reaching Burrow from outside your network](docs/REMOTE_ACCESS.md): Cloudflare Tunnel and Access, Tailscale, public HTTPS.
 - [Connecting the web, CLI and iOS clients](docs/CONNECTING.md)
+- [Official coding CLIs and cross-provider delegation](deploy/PROVIDER-CLIS.md): Claude Code and Codex in a project terminal.
 - [Projects, goals and provider terminals](docs/PROJECTS.md)
 - [Project sharing](docs/PROJECT_SHARING.md)
 - [Chat workspace: files, changes, terminal and browser](docs/CHAT-WORKSPACE.md)
@@ -85,6 +91,10 @@ cargo build --release -p harness-server -p harness-cli
 ```
 
 The binaries are `target/release/harness` (the server) and `target/release/burrow` (the CLI; `burrow.exe` on Windows).
+
+The only GitHub release so far (0.1.0, published under the earlier name "AI Harness" with `harness-cli` binaries) predates the current server and CLI. Until a new release is published, build the CLI from source with `cargo build --release -p harness-cli`.
+
+"Harness" is the project's earlier name. It survives in the crate names, the server binary, the Compose project and image (`ai-harness`), the `HARNESS_*` settings (each also accepts a `BURROW_*` spelling) and the CLI's config folder; these are kept so existing installs keep working.
 
 ## Status
 

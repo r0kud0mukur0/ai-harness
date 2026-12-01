@@ -1,7 +1,7 @@
 //! Text embeddings, computed in-process on the CPU in pure Rust.
 //!
-//! The Mac inference engine has no `/v1/embeddings` route (probed 27/11/2026:
-//! 404), so Burrow embeds locally: `intfloat/multilingual-e5-small` (BERT,
+//! Many local inference engines have no `/v1/embeddings` route, so Burrow
+//! embeds locally: `intfloat/multilingual-e5-small` (BERT,
 //! 12 layers, 384 dimensions, ~100 languages including Arabic) run with
 //! candle, mean-pooled over the attention mask and L2-normalised as E5
 //! prescribes. E5 expects `query: ` / `passage: ` prefixes. candle rather than

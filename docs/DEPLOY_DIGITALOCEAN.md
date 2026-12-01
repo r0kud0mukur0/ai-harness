@@ -32,7 +32,7 @@ In the DigitalOcean control panel: **Create › Droplets**.
 2. Image: **Ubuntu 24.04 (LTS) x64**.
 3. Size: **Basic, Regular, 2 GB / 1 CPU**.
 4. Authentication: **SSH key** (not a password).
-5. Advanced options › **Add initialization scripts (free)**: paste the contents of [`deploy/digitalocean/cloud-init.yaml`](../deploy/digitalocean/cloud-init.yaml). It clones `https://github.com/r0kud0mukur0/burrow.git`; change that URL if you use a fork. Keep the target folder `/opt/ai-harness`; the rest of this guide uses it.
+5. Advanced options › **Add initialization scripts (free)**: paste the contents of [`deploy/digitalocean/cloud-init.yaml`](../deploy/digitalocean/cloud-init.yaml). It clones `https://github.com/r0kud0mukur0/burrow.git`; change that URL if you use a fork. Keep the target folder `/opt/burrow`; the rest of this guide uses it. (Droplets created from an earlier version of this guide use `/opt/ai-harness`; use that path in the commands below.)
 6. Hostname: for example `burrow`. Create it.
 
 With the `doctl` command line tool instead, save a copy of `cloud-init.yaml` with the corrected clone URL, then run:
@@ -44,7 +44,7 @@ doctl compute droplet create burrow \
   --user-data-file cloud-init.yaml --wait
 ```
 
-First boot takes a few minutes. When it's done, `/opt/ai-harness` exists on the Droplet.
+First boot takes a few minutes. When it's done, `/opt/burrow` exists on the Droplet.
 
 ## 3. Point your hostname at it
 
@@ -62,7 +62,7 @@ SSH in and create the settings file:
 
 ```sh
 ssh root@<droplet-ip>
-cd /opt/ai-harness/deploy
+cd /opt/burrow/deploy
 cp .env.example .env
 chmod 600 .env
 ```
@@ -90,7 +90,7 @@ Leave the Cloudflare Access values empty. Caddy provides HTTPS and every request
 ## 5. Start it
 
 ```sh
-cd /opt/ai-harness/deploy
+cd /opt/burrow/deploy
 docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d --build
 docker compose -f compose.yml -f digitalocean/compose.demo.yml ps
 ```
@@ -162,7 +162,7 @@ Keep the Droplet running until the review is finished.
 - **Updates:** Ubuntu installs security updates on its own. To update Burrow:
 
   ```sh
-  cd /opt/ai-harness && git pull
+  cd /opt/burrow && git pull
   cd deploy && docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d --build
   ```
 
@@ -180,27 +180,15 @@ The steps above give you a working HTTPS server. For a server you and other peop
 
 ### Keep files and secrets across upgrades
 
-The demo setup keeps the database, but not uploaded files, the embedding model or the key that encrypts saved API keys and integration sign-ins. Create `/opt/ai-harness/deploy/compose.override.yml`:
+The supplied `compose.yml` keeps the database in the `pgdata` volume and uploaded files, the embedding model and the key that encrypts saved API keys and integration sign-ins in the `harness-data` volume (`HARNESS_SECRETS_KEY_FILE=/data/secrets.key`). Nothing extra is needed. If your Droplet was set up from an older `compose.yml` without `harness-data`, run `git pull` and `docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d`.
 
-```yaml
-services:
-  harness:
-    environment:
-      HARNESS_SECRETS_KEY_FILE: /data/secrets.key
-    volumes:
-      - harness-data:/data
-
-volumes:
-  harness-data:
-```
-
-Include it in every command from now on. The easiest way is one line in `.env`, which Compose reads automatically:
+To avoid typing the `-f` files, add one line to `.env`, which Compose reads automatically:
 
 ```dotenv
-COMPOSE_FILE=compose.yml:digitalocean/compose.demo.yml:compose.override.yml
+COMPOSE_FILE=compose.yml:digitalocean/compose.demo.yml
 ```
 
-Then apply it with `docker compose up -d`. With `COMPOSE_FILE` set, plain `docker compose ps`, `logs` and `exec` use all three files.
+With `COMPOSE_FILE` set, plain `docker compose ps`, `logs` and `exec` use both files.
 
 ### Add the people who use it
 
@@ -213,7 +201,7 @@ With Caddy, anyone on the internet can reach the sign-in page; only Burrow accou
 - **Tailscale:** only your devices can reach the server. Use `compose.tailscale.yml` instead of `digitalocean/compose.demo.yml`, then close the web ports: `ufw delete allow 80/tcp`, `ufw delete allow 443/tcp` and `ufw delete allow 443/udp`.
 - **Cloudflare Tunnel and Access:** people sign in with Cloudflare before they reach Burrow. Close the web ports the same way; the tunnel connects outwards.
 
-If you switch away from Caddy, add `HARNESS_PUBLIC_URL: https://your-new-address` to the override's `environment` (Caddy's overlay set it for you), and update `COMPOSE_FILE`.
+If you switch away from Caddy, set `HARNESS_PUBLIC_URL=https://your-new-address` in `.env` (Caddy's overlay set it for you), and update `COMPOSE_FILE`.
 
 ### Choose the model deliberately
 
@@ -222,7 +210,7 @@ Free hosted models are rate-limited and shared. For daily use, put credit on you
 ### Back up the secrets key with the database
 
 ```sh
-cd /opt/ai-harness/deploy
+cd /opt/burrow/deploy
 docker compose exec -T postgres pg_dump -U postgres -d harness -Fc > harness-$(date +%F).dump
 docker compose cp harness:/data/secrets.key ./secrets.key.backup
 chmod 600 harness-*.dump secrets.key.backup

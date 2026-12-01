@@ -1,4 +1,4 @@
-//! Control endpoint on the AI VM that every `sandboxd` dials into, and the
+//! Control endpoint on the Burrow VM that every `sandboxd` dials into, and the
 //! [`SandboxHandle`] API the platform uses to drive a connected sandbox.
 //!
 //! Identity checks on each connection:

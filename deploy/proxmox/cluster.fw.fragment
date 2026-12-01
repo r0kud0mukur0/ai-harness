@@ -4,8 +4,8 @@ enable: 1
 policy_in: ACCEPT
 policy_out: ACCEPT
 
-[group sandbox] # Harness sandboxes: may only reach the AI VM (10.88.0.1)
+[group sandbox] # Harness sandboxes: may only reach the Burrow VM (10.88.0.1)
 OUT ACCEPT -dest 10.88.0.1 -p tcp -dport 7443 -log nolog # control channel (sandboxd)
-OUT ACCEPT -dest 10.88.0.1 -p tcp -dport 3128 -log nolog # egress proxy (future)
-OUT ACCEPT -dest 10.88.0.1 -p udp -dport 53 -log nolog # DNS (future)
-OUT ACCEPT -dest 10.88.0.1 -p tcp -dport 53 -log nolog # DNS (future)
+OUT ACCEPT -dest 10.88.0.1 -p tcp -dport 3128 -log nolog # egress proxy (HARNESS_EGRESS_LISTEN)
+OUT ACCEPT -dest 10.88.0.1 -p udp -dport 53 -log nolog # DNS (only if you run a resolver on the VM; the proxy resolves names itself)
+OUT ACCEPT -dest 10.88.0.1 -p tcp -dport 53 -log nolog # DNS (only if you run a resolver on the VM; the proxy resolves names itself)

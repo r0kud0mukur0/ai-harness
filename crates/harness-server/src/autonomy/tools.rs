@@ -58,7 +58,7 @@ pub fn extend_definitions(state: &AppState, spec: &RunSpec, defs: &mut Value) {
                 "name": { "type": "string", "description": "Short job name" },
                 "kind": { "type": "string", "enum": ["cron", "interval", "once", "rrule"] },
                 "expr": { "type": "string" },
-                "tz": { "type": "string", "description": "IANA time zone, e.g. Asia/Kuwait" },
+                "tz": { "type": "string", "description": "IANA time zone, e.g. Europe/Berlin" },
                 "prompt": { "type": "string", "description": "What the job should do each time, written as a complete instruction" },
                 "id": { "type": "string", "description": "Job id (from list) for pause/resume/cancel" }
             }, "required": ["action"] } } }));

@@ -27,6 +27,9 @@ pub enum Command {
         title: String,
         #[arg(long)]
         file: Option<PathBuf>,
+        /// Put the artifact in this project (id)
+        #[arg(long)]
+        project: Option<uuid::Uuid>,
     },
     /// Rename an artifact.
     Rename {
@@ -608,7 +611,7 @@ pub async fn run(client: &Client, command: Command, compact: bool) -> anyhow::Re
     let result = match command {
         Command::List => client.get("/v1/artifacts").await?,
         Command::Get { id } => { let (_,artifact)=get(client,&id).await?; json!({"artifact":artifact}) },
-        Command::Create { kind,title,file } => { let mut body=json!({"kind":kind.name(),"title":title}); if let Some(file)=file { body["document"]=read_json(&file)?; object(&body["document"])?; } client.post("/v1/artifacts",&body).await? },
+        Command::Create { kind,title,file,project } => { let mut body=json!({"kind":kind.name(),"title":title}); if let Some(project)=project { body["project_id"]=json!(project); } if let Some(file)=file { body["document"]=read_json(&file)?; object(&body["document"])?; } client.post("/v1/artifacts",&body).await? },
         Command::Rename { id,title } => client.call(Method::PATCH,&path(client,&id).await?,Some(&json!({"title":title}))).await?,
         Command::Delete { id,yes } => { confirm(yes,"Permanently delete artifact, history and access")?; client.delete(&path(client,&id).await?,None).await?; json!({"deleted":true}) },
         Command::Document { command: DocumentCommand::Get {id} } => get(client,&id).await?.1["document"].clone(),

@@ -294,7 +294,7 @@ impl Provisioner {
     }
 
     /// Enforce the guest firewall: on, ipfilter/macfilter, default DROP both
-    /// ways, plus the cluster security group that allows only the AI VM.
+    /// ways, plus the cluster security group that allows only the Burrow VM.
     pub async fn apply_firewall(&self, vmid: u32) -> Result<()> {
         let opts: Form = vec![
             ("enable", "1".into()),

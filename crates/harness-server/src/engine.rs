@@ -1,4 +1,4 @@
-//! Client for the OpenAI-compatible inference gateway on the Mac Studio.
+//! Client for the configured OpenAI-compatible inference engine.
 
 use std::time::Duration;
 

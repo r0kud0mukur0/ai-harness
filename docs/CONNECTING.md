@@ -16,13 +16,13 @@ Install Tailscale on the device, sign in to the same tailnet as the server, and 
 
 ### Download or build
 
-Download `burrow` for your operating system from the repository's Releases page, or build it with Rust stable:
+Build `burrow` from source with Rust stable. The only release on the Releases page (0.1.0, titled "AI Harness", with `harness-cli` binaries) predates the current CLI and server; use it only once a newer release is published.
 
 ```sh
 cargo build --release -p harness-cli
 ```
 
-The built executable is `target/release/burrow` on Linux and macOS, or `target\release\burrow.exe` on Windows. Put it on your `PATH` or invoke it by its full path.
+The built executable is `target/release/burrow` on Linux and macOS, or `target\release\burrow.exe` on Windows. Put it on your `PATH` or invoke it by its full path. Building needs only the Rust toolchain; you don't need Docker or Postgres for the CLI.
 
 ### Sign in
 
@@ -52,7 +52,7 @@ Install Tailscale on the computer, sign in to the same tailnet as the server, an
 
 ### Settings and secrets
 
-Non-secret settings live in `config.json` under `harness/` in the operating system's configuration directory. Common locations are:
+Non-secret settings live in `config.json` under `harness/` (the project's earlier name, kept so existing sign-ins keep working) in the operating system's configuration directory. Common locations are:
 
 - Linux: `~/.config/harness/config.json`, or `$XDG_CONFIG_HOME/harness/config.json` when set.
 - macOS: `~/Library/Application Support/harness/config.json`.

@@ -147,7 +147,7 @@ async fn activity_view_and_monthly_recap() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    // Boundary run: October in UTC, November 1st in Asia/Kuwait (UTC+3).
+    // Boundary run: October in UTC, November 1st in Europe/Istanbul (UTC+3, no DST).
     let boundary = seed_run(
         &mut tx,
         alice.id,
@@ -276,8 +276,8 @@ async fn activity_view_and_monthly_recap() {
     assert_eq!(recap["previous"]["runs"], 1, "boundary run lands in October (UTC)");
     assert_eq!(recap["previous"]["tokens_measured"], 7);
 
-    // Same month in Asia/Kuwait pulls the boundary run into November.
-    let (_, recap_kw) = h.call(M::GET, "/v1/activity/recap?month=2026-11&tz=Asia%2FKuwait", Some(&token_a), None).await;
+    // Same month in Europe/Istanbul pulls the boundary run into November.
+    let (_, recap_kw) = h.call(M::GET, "/v1/activity/recap?month=2026-11&tz=Europe%2FIstanbul", Some(&token_a), None).await;
     assert_eq!(recap_kw["period"]["start"], "2026-10-31T21:00:00Z");
     assert_eq!(recap_kw["current"]["runs"], 5);
     assert_eq!(recap_kw["current"]["tokens_measured"], 107);

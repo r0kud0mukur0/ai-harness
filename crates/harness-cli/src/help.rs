@@ -61,7 +61,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("project instructions set", "burrow project instructions set Website Answer in British English."),
     ("project knowledge add", "burrow project knowledge add Website --kb \"Brand guide\""),
     ("automation list", "burrow automation list"),
-    ("automation create", "burrow automation create --name \"Morning brief\" --kind cron --expr \"0 7 * * *\" --tz Asia/Kuwait --prompt \"Summarize my unread notifications\""),
+    ("automation create", "burrow automation create --name \"Morning brief\" --kind cron --expr \"0 7 * * *\" --tz Europe/Berlin --prompt \"Summarize my unread notifications\""),
     ("automation update", "burrow automation update \"Morning brief\" --expr \"30 7 * * *\""),
     ("automation get", "burrow automation get \"Morning brief\""),
     ("automation run", "burrow automation run \"Morning brief\""),

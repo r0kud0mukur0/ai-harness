@@ -1,6 +1,6 @@
 //! Built-in agent tools that run on the server (no sandbox needed).
 //!
-//! * `web_search` — the VM's SearXNG instance.
+//! * `web_search` — the configured SearXNG instance.
 //! * `fetch_url`  — read a public web page. Guarded against SSRF: only
 //!   http(s), every resolved address must be public, the connection is pinned
 //!   to the address that was checked (no DNS rebinding), redirects are followed

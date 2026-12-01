@@ -1087,3 +1087,12 @@ label.option-row input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 
 .codegraph-canvas:active { cursor: grabbing; }
 .provider-signin a.btn { display: inline-block; text-decoration: none; }
 .provider-signin .mono { font-family: ui-monospace, monospace; font-size: 1.1em; }
+.provider-signin { display: flex; flex-direction: column; gap: 12px; }
+.provider-signin h3 { margin: 8px 0 0; font-size: 1rem; }
+.provider-status { margin: 0; font-weight: 600; }
+.provider-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.provider-login { display: flex; flex-direction: column; gap: 10px; }
+.provider-code-form { display: flex; gap: 8px; }
+.provider-code-input { flex: 1; min-width: 0; }
+.provider-detail summary { cursor: pointer; }
+.provider-detail .workspace-code { max-height: 220px; margin-top: 8px; }

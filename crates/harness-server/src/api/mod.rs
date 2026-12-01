@@ -240,8 +240,10 @@ fn routes(state: &AppState) -> Router<AppState> {
             .route("/artifact-app/{id}/manifest.webmanifest", get(crate::artifact_pwa::manifest));
         // Same origin as the API: the browser already carries the Access cookie.
         let site = Router::new()
-            .nest_service("/ui-20261201b", ServeDir::new(dir.clone()))
             .fallback_service(ServeDir::new(dir))
+            // /ui-<version>/x serves x: each deploy stamps a new version into index.html,
+            // so browsers and proxies that cache scripts never mix two releases.
+            .layer(middleware::from_fn(strip_asset_version))
             .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
             .layer(middleware::from_fn(crate::artifact_pwa::public_asset))
             .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(WEB_CSP)))
@@ -377,3 +379,40 @@ async fn readyz(State(st): State<AppState>) -> Response {
     let code = if db_ok && engine_ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
     (code, Json(json!({ "db": db_ok, "engine": engine_ok }))).into_response()
 }
+
+/// Rewrites `/ui-<version>/rest` to `/rest`. The version is any short token of
+/// letters, digits, `.`, `_` or `-`; anything else is left for the file server.
+pub(crate) fn unversioned_asset_path(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("/ui-")?;
+    let (version, tail) = rest.split_once('/')?;
+    (!version.is_empty() && version.len() <= 40 && version.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+        .then(|| &path[path.len() - tail.len() - 1..])
+}
+
+async fn strip_asset_version(mut request: axum::extract::Request, next: middleware::Next) -> axum::response::Response {
+    if let Some(stripped) = unversioned_asset_path(request.uri().path()) {
+        let query = request.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+        if let Ok(uri) = format!("{stripped}{query}").parse() { *request.uri_mut() = uri; }
+    }
+    next.run(request).await
+}
+
+#[cfg(test)]
+mod asset_version_tests {
+    use super::unversioned_asset_path as strip;
+    #[test]
+    fn strips_any_release_version() {
+        assert_eq!(strip("/ui-20261201b/app.js"), Some("/app.js"));
+        assert_eq!(strip("/ui-202612011830/vendor/xterm.css"), Some("/vendor/xterm.css"));
+        assert_eq!(strip("/app.js"), None);
+        assert_eq!(strip("/ui-/app.js"), None);
+        assert_eq!(strip("/ui-a%2e/app.js"), None);
+        assert_eq!(strip("/ui-v1"), None);
+    }
+    #[test]
+    fn index_uses_a_versioned_prefix() {
+        let html = include_str!("../../../../web/index.html");
+        assert!(html.contains("src=\"/ui-") && !html.contains("src=\"/app.js\""));
+    }
+}
+

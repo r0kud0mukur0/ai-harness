@@ -1,7 +1,7 @@
 //! Egress proxy for Burrow sandboxes.
 //!
 //! Sandboxes sit on an isolated L2 network (`agentnet`) whose only reachable
-//! host is the AI VM at 10.88.0.1; the VM does not forward packets. This proxy,
+//! host is the Burrow VM at 10.88.0.1; the VM does not forward packets. This proxy,
 //! listening there on port 3128, is therefore the sandboxes' only way to the
 //! internet. It enforces a per-user allow or deny list, never connects to a
 //! private, loopback or link-local address (so the LAN, the VM itself and the

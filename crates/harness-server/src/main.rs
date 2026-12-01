@@ -346,7 +346,7 @@ async fn serve() -> anyhow::Result<()> {
         });
     }
 
-    // HTTPS for the home network (pfSense points the hostname at the VM).
+    // HTTPS on the local network (your router or local DNS points the hostname at this host).
     // A failure here leaves the tunnel-facing API running.
     if let Some(lan) = tls::LanConfig::from_env()? {
         let st = state.clone();
