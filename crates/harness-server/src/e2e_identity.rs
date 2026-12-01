@@ -259,6 +259,7 @@ pub(crate) async fn start() -> Option<H> {
         access: None,
         http,
         google: Some(Arc::new(google)),
+        apple: None,
         db: db.clone(),
         cfg,
     }));

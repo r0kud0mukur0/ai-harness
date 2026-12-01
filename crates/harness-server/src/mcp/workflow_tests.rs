@@ -142,6 +142,7 @@ impl Fixture {
             autonomy,
             rag,
             google: None,
+            apple: None,
             sandboxes: None,
             sbx: SandboxExt {
                 settings,

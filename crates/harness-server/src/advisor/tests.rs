@@ -120,6 +120,7 @@ async fn test_state(db: PgPool, engine: SocketAddr, capacity: usize) -> AppState
         autonomy,
         login_throttle: Default::default(),
         google: None,
+        apple: None,
         sandboxes: None,
         rag: None,
         sbx,

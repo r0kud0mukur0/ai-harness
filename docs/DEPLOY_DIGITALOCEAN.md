@@ -1,0 +1,142 @@
+# Running a public demo server on DigitalOcean
+
+This guide sets up AI Harness on one DigitalOcean Droplet with HTTPS, for example as the demo server that App Review uses. Every step is recorded here so anyone can repeat it.
+
+**What you end up with**
+
+- One Ubuntu Droplet running Postgres, AI Harness and Caddy in Docker.
+- HTTPS at your own hostname, with a Let's Encrypt certificate that Caddy renews.
+- A firewall that only opens SSH, HTTP and HTTPS.
+- An admin account for you and a demo account for reviewers.
+
+**Cost.** The smallest size that builds the server comfortably is the Basic Droplet with 2 GB RAM (about US$12 a month at the time of writing). Check DigitalOcean's pricing page before you create it. The AI model is billed separately by whichever provider you choose in step 4.
+
+## 1. Before you start
+
+You need:
+
+- A DigitalOcean account and an SSH key added to it (Settings › Security).
+- A domain where you can add a DNS record, for example `demo.example.com`.
+- An OpenAI-compatible model endpoint and its API key. A hosted API works best for a public demo; don't expose a model that runs on your home network.
+
+## 2. Create the Droplet
+
+In the DigitalOcean control panel: **Create › Droplets**.
+
+1. Region: the one closest to your reviewers or users.
+2. Image: **Ubuntu 24.04 (LTS) x64**.
+3. Size: **Basic, Regular, 2 GB / 1 CPU**.
+4. Authentication: **SSH key** (not a password).
+5. Advanced options › **Add initialization scripts (free)**: paste the contents of [`deploy/digitalocean/cloud-init.yaml`](../deploy/digitalocean/cloud-init.yaml). Change the `git clone` URL if you use a fork.
+6. Hostname: for example `ai-harness-demo`. Create it.
+
+With the `doctl` command line tool instead:
+
+```sh
+doctl compute droplet create ai-harness-demo \
+  --region fra1 --image ubuntu-24-04-x64 --size s-1vcpu-2gb \
+  --ssh-keys <your-key-fingerprint> \
+  --user-data-file deploy/digitalocean/cloud-init.yaml --wait
+```
+
+First boot takes a few minutes. When it's done, `/opt/ai-harness` exists on the Droplet.
+
+## 3. Point your hostname at it
+
+Add an **A record** for your hostname (for example `demo`) with the Droplet's public IPv4 address. If the domain is on Cloudflare, set the record to **DNS only** (grey cloud) so Caddy can get its certificate.
+
+Check it from your computer:
+
+```sh
+dig +short demo.example.com
+```
+
+## 4. Configure
+
+SSH in and create the settings file:
+
+```sh
+ssh root@<droplet-ip>
+cd /opt/ai-harness/deploy
+cp .env.example .env
+chmod 600 .env
+```
+
+Edit `.env`:
+
+- Replace both `change-me` database passwords with long random values (`openssl rand -hex 24`).
+- `ENGINE_BASE_URL` and `ENGINE_API_KEY`: your model provider's OpenAI-compatible address (ending in `/v1`) and key.
+- `HARNESS_DEFAULT_MODEL`: the model to use, as listed by the provider.
+- Add these lines:
+
+  ```sh
+  DEMO_DOMAIN=demo.example.com
+  ACME_EMAIL=you@example.com
+  # Optional: Sign in with Apple for the iOS app.
+  HARNESS_APPLE_AUDIENCES=com.example.harness
+  ```
+
+Leave the Cloudflare Access values empty. Caddy provides HTTPS and every request still needs an AI Harness account.
+
+## 5. Start it
+
+```sh
+cd /opt/ai-harness/deploy
+docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d --build
+docker compose -f compose.yml -f digitalocean/compose.demo.yml ps
+```
+
+The first build compiles the server and takes 10–20 minutes on a 2 GB Droplet. Then open `https://demo.example.com` and check that the sign-in page loads with a valid certificate.
+
+To save typing, set the compose files once per shell:
+
+```sh
+export COMPOSE_FILE=compose.yml:digitalocean/compose.demo.yml
+```
+
+## 6. Accounts
+
+Create your admin account:
+
+```sh
+docker compose exec harness harness create-admin --email you@example.com
+```
+
+Create the reviewer's account. Sign in to the web app as admin, open **Admin › Users › Add user**, and create `demo@example.com`. Choose **Type one** for the password and untick **Must change password at next sign-in**: reviewers can't complete that step.
+
+Then sign in as the demo user and add sample content so every screen has something in it:
+
+- two or three chats,
+- one automation (for example a daily summary),
+- a few memories,
+- one integration that needs no personal account.
+
+## 7. App Store Connect
+
+In App Store Connect › your app › **App Review Information**:
+
+- **Sign-in required:** yes. Username `demo@example.com` and its password.
+- **Notes:** "AI Harness is a client for a self-hosted server. On the sign-in screen, enter the server address https://demo.example.com, keep Connection type on Direct, then sign in with the demo account. Shared chat links are read-only snapshots on the same server; there is no public feed."
+
+Keep the Droplet running until the review is finished.
+
+## 8. Keeping it healthy
+
+- **Updates:** Ubuntu installs security updates on its own. To update AI Harness:
+
+  ```sh
+  cd /opt/ai-harness && git pull
+  cd deploy && docker compose up -d --build
+  ```
+
+- **Backups:** turn on DigitalOcean's weekly Droplet backups, or dump the database:
+
+  ```sh
+  docker compose exec -T postgres pg_dump -U postgres -d harness -Fc > harness-$(date +%F).dump
+  ```
+
+- **Logs:** `docker compose logs --tail=200 harness caddy`.
+
+## 9. Removing it
+
+Destroy the Droplet in the control panel (or `doctl compute droplet delete ai-harness-demo`) and delete the DNS record. Billing stops when the Droplet is destroyed.

@@ -18,7 +18,7 @@ use crate::{
 };
 
 pub async fn providers(State(st): State<AppState>) -> Json<Value> {
-    Json(json!({ "password": true, "google": st.google.is_some() }))
+    Json(json!({ "password": true, "google": st.google.is_some(), "apple": st.apple.is_some() }))
 }
 
 #[derive(Deserialize)]
@@ -168,6 +168,79 @@ pub async fn token(State(st): State<AppState>, Json(b): Json<TokenBody>) -> ApiR
     };
     let label = if device.trim().is_empty() { "device" } else { device.trim() };
     let (token, session_id) = accounts::create_session(&st.db, user.id, label, st.cfg.session_days).await?;
+    Ok(Json(json!({ "token": token, "session_id": session_id, "user": user })))
+}
+
+#[derive(Deserialize)]
+pub struct AppleSignIn {
+    identity_token: String,
+    /// The raw nonce; the token carries its SHA-256.
+    nonce: String,
+    #[serde(default)]
+    authorization_code: Option<String>,
+    /// Apple sends the name only on the first sign-in.
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    invite: Option<String>,
+    #[serde(default)]
+    device_name: String,
+}
+
+/// Native Sign in with Apple: verify Apple's identity token and open a device session.
+pub async fn apple_sign_in(State(st): State<AppState>, Json(b): Json<AppleSignIn>) -> ApiResult<Json<Value>> {
+    let Some(apple) = st.apple.as_deref() else {
+        return Err(ApiError::BadRequest("Sign in with Apple is not set up on this server".into()));
+    };
+    let mut verified = apple.verify(b.identity_token.trim(), &b.nonce).await.map_err(|e| {
+        tracing::warn!(error = format!("{e:#}"), "Apple identity token rejected");
+        ApiError::Unauthorized
+    })?;
+    if verified.email.is_none() {
+        // Returning users: Apple may leave the email out; use the linked account's.
+        verified.email = sqlx::query_scalar("SELECT email FROM users WHERE apple_sub = $1")
+            .bind(&verified.sub)
+            .fetch_optional(&st.db)
+            .await?;
+        verified.email_verified = verified.email.is_some();
+    }
+    let Some(identity) = crate::apple::identity(&verified, b.name.as_deref()) else {
+        return Err(ApiError::BadRequest(
+            "Apple didn't share an email for this account. Remove Harness under Settings › Apple Account › Sign in with Apple, then try again.".into(),
+        ));
+    };
+    let settings = settings::auth(&st.db).await?;
+    let user = match oidc::resolve_user_for(&st.db, oidc::Provider::Apple, &identity, b.invite.as_deref(), &settings)
+        .await
+        .map_err(ApiError::Internal)?
+    {
+        Ok(u) => u,
+        Err(refusal) => {
+            tracing::info!(email = %identity.email, reason = refusal.code(), "Apple sign-in refused");
+            return Err(match refusal {
+                oidc::Refusal::InviteRequired => ApiError::Forbidden(
+                    "There's no Harness account for this Apple ID yet. Ask your server's admin to create one for you.".into(),
+                ),
+                other => ApiError::Forbidden(other.description().into()),
+            });
+        }
+    };
+    if let Some(code) = b.authorization_code.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        if apple.can_revoke() {
+            match apple.exchange(&verified.audience, code).await {
+                Ok(Some(refresh)) => {
+                    if let Err(e) = crate::apple::store_refresh(&st, user.id, &verified.audience, &refresh).await {
+                        tracing::warn!(error = format!("{e:#}"), "storing Apple refresh token");
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = format!("{e:#}"), "Apple code exchange failed"),
+            }
+        }
+    }
+    let label = if b.device_name.trim().is_empty() { "device" } else { b.device_name.trim() };
+    let (token, session_id) = accounts::create_session(&st.db, user.id, label, st.cfg.session_days).await?;
+    tracing::info!(user = %user.id, "Apple sign-in");
     Ok(Json(json!({ "token": token, "session_id": session_id, "user": user })))
 }
 

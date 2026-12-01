@@ -1,0 +1,11 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DEMO_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy harness:3100 {
+		# Streaming replies must not be buffered.
+		flush_interval -1
+	}
+}

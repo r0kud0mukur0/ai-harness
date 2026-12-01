@@ -195,6 +195,7 @@ fn routes(state: &AppState) -> Router<AppState> {
         .route("/oauth/authorize", get(oauth::authorize))
         .route(crate::oidc::CALLBACK_PATH, get(oauth::google_callback))
         .route("/v1/auth/token", post(oauth::token))
+        .route("/v1/auth/apple", post(oauth::apple_sign_in))
         .route("/v1/me/google", delete(oauth::unlink_google))
         .route("/v1/admin/settings/auth", get(oauth::get_auth_settings).put(oauth::put_auth_settings))
         .route("/v1/admin/stats", get(admin::stats))

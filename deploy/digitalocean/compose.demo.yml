@@ -1,0 +1,35 @@
+# Public demo server overlay: adds Caddy in front of AI Harness for automatic HTTPS.
+#
+# Use from the repository's deploy/ directory together with the base file:
+#   docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d
+#
+# The base compose file publishes AI Harness on 127.0.0.1:3100 only. Caddy is the
+# one service that listens on the internet (ports 80 and 443), gets a Let's Encrypt
+# certificate for DEMO_DOMAIN and forwards to the server over the private network.
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [harness]
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?set DEMO_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./digitalocean/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  harness:
+    environment:
+      # Absolute public address: used for sign-in callbacks and connector sign-in.
+      HARNESS_PUBLIC_URL: https://${DEMO_DOMAIN:?set DEMO_DOMAIN in .env}
+      # Sign in with Apple for the iOS app (bundle IDs, comma-separated). Optional.
+      HARNESS_APPLE_AUDIENCES: ${HARNESS_APPLE_AUDIENCES:-}
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -157,6 +157,7 @@ pub async fn delete_account(State(st): State<AppState>, u: AuthUser, Json(b): Js
     if let Some(sb) = &st.sandboxes {
         sb.destroy_for(u.user.id).await.map_err(|e| ApiError::Internal(e.context("deleting sandbox")))?;
     }
+    crate::apple::revoke_for(&st, u.user.id).await;
     // Sessions, conversations, messages, runs and sandbox rows cascade.
     sqlx::query("DELETE FROM users WHERE id = $1").bind(u.user.id).execute(&mut *tx).await?;
     tx.commit().await?;

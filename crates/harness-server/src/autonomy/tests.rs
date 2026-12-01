@@ -401,6 +401,7 @@ pub(crate) async fn test_state_with(
         autonomy,
         login_throttle: Default::default(),
         google: None,
+        apple: None,
         sandboxes,
         rag: None,
         sbx,

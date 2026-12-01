@@ -102,7 +102,7 @@ async fn state(pool: sqlx::PgPool, base: &str) -> AppState {
     let autonomy = crate::autonomy::Hub::new(&pool).await.unwrap();
     AppState(Arc::new(crate::Inner { engine: engine::Engine::new(&cfg).unwrap(), cfg, db: pool,
         http: reqwest::Client::new(), access: None, tailscale: None, login_throttle: Default::default(), runs: Default::default(),
-        engine_slots: engine_sched::Scheduler::new(1), learning, advisor: Default::default(), autonomy, captures: Default::default(), google: None, sandboxes: None, rag: None, sbx,
+        engine_slots: engine_sched::Scheduler::new(1), learning, advisor: Default::default(), autonomy, captures: Default::default(), google: None, apple: None, sandboxes: None, rag: None, sbx,
         events: Default::default(), approvals: Default::default(), agents: Default::default() }))
 }
 

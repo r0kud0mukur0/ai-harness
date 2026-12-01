@@ -89,6 +89,7 @@ pub(crate) async fn state(pool: sqlx::PgPool, base: String) -> AppState {
         autonomy,
         captures: Default::default(),
         google: None,
+        apple: None,
         sandboxes: None,
         rag: None,
         sbx,

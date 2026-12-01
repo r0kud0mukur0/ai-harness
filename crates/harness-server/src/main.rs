@@ -25,6 +25,7 @@ mod project_scan;
 mod provider_auth;
 mod egress;
 mod mcp;
+mod apple;
 mod mcp_oauth;
 mod integration_scopes;
 mod sandbox_cfg;
@@ -101,6 +102,7 @@ pub struct Inner {
     pub rag: Option<Arc<rag::Rag>>,
     /// Google sign-in (None = not configured).
     pub google: Option<Arc<oidc::Google>>,
+    pub apple: Option<Arc<apple::Apple>>,
 }
 
 impl std::ops::Deref for AppState {
@@ -248,6 +250,10 @@ async fn serve() -> anyhow::Result<()> {
     if let Some(g) = &google {
         tracing::info!(redirect_uri = %g.redirect_uri, "Google sign-in enabled");
     }
+    let apple = apple::Apple::from_env(http.clone())?.map(Arc::new);
+    if let Some(a) = &apple {
+        tracing::info!(revocation = a.can_revoke(), "Sign in with Apple enabled");
+    }
     let state = AppState(Arc::new(Inner {
         engine_slots: engine_sched::Scheduler::new(cfg.max_concurrent_runs.max(1)),
         learning: Default::default(),
@@ -259,6 +265,7 @@ async fn serve() -> anyhow::Result<()> {
         sbx,
         rag,
         google,
+        apple,
         runs: Default::default(),
         events: Default::default(),
         approvals: Default::default(),

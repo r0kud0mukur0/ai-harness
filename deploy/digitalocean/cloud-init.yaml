@@ -1,0 +1,38 @@
+#cloud-config
+# First-boot setup for an AI Harness demo Droplet (Ubuntu 24.04).
+# Pass it as user data when creating the Droplet; see docs/DEPLOY_DIGITALOCEAN.md.
+# It installs Docker, turns on the firewall and automatic security updates, adds
+# swap, and clones the repository. It does not start AI Harness: .env must be
+# filled in first.
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - ufw
+  - unattended-upgrades
+
+swap:
+  filename: /swapfile
+  size: 2G
+
+runcmd:
+  # Docker Engine and the Compose plugin from Docker's apt repository.
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - sh -c 'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list'
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  # Only SSH and the web ports are open.
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow OpenSSH
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 443/udp
+  - ufw --force enable
+  - dpkg-reconfigure -f noninteractive unattended-upgrades
+  # The code. Change the URL if you use a fork.
+  - git clone https://github.com/your-org/ai-harness.git /opt/ai-harness

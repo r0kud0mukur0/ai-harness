@@ -71,7 +71,7 @@ async fn state(pool: PgPool, rag: Arc<Rag>, base: &str) -> AppState {
         engine: engine::Engine::new(&cfg).unwrap(), cfg, db: pool, http: reqwest::Client::new(),
         access: None, tailscale: None, login_throttle: Default::default(), runs: Default::default(),
         engine_slots: engine_sched::Scheduler::new(1), learning, advisor: Default::default(), autonomy, captures: Default::default(),
-        google: None, sandboxes: None, rag: Some(rag), sbx, events: Default::default(), approvals: Default::default(), agents: Default::default(),
+        google: None, apple: None, sandboxes: None, rag: Some(rag), sbx, events: Default::default(), approvals: Default::default(), agents: Default::default(),
     }))
 }
 

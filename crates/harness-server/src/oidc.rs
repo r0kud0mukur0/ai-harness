@@ -342,9 +342,25 @@ impl Refusal {
     pub fn description(&self) -> &'static str {
         match self {
             Refusal::AccessDenied(why) => why,
-            Refusal::InviteRequired => "no Harness account for this Google account; an invite is needed",
+            Refusal::InviteRequired => "no Harness account for this sign-in yet; an invite is needed",
             Refusal::AccountDisabled => "this account is disabled",
             Refusal::PendingApproval => "this account is waiting for an admin to approve it",
+        }
+    }
+}
+
+/// Which outside identity provider vouched for the person.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Provider {
+    Google,
+    Apple,
+}
+
+impl Provider {
+    fn column(self) -> &'static str {
+        match self {
+            Provider::Google => "google_sub",
+            Provider::Apple => "apple_sub",
         }
     }
 }
@@ -356,15 +372,27 @@ pub async fn resolve_user(
     invite: Option<&str>,
     settings: &AuthSettings,
 ) -> anyhow::Result<Result<User, Refusal>> {
+    resolve_user_for(db, Provider::Google, id, invite, settings).await
+}
+
+/// Find, link, claim or create the Harness account for a verified identity.
+pub async fn resolve_user_for(
+    db: &PgPool,
+    provider: Provider,
+    id: &Identity,
+    invite: Option<&str>,
+    settings: &AuthSettings,
+) -> anyhow::Result<Result<User, Refusal>> {
+    let col = provider.column();
     if !id.email_verified {
-        return Ok(Err(Refusal::AccessDenied("this Google account's email is not verified")));
+        return Ok(Err(Refusal::AccessDenied("this account's email is not verified")));
     }
     if !settings.allows(&id.email) {
-        return Ok(Err(Refusal::AccessDenied("this Google account is not on the allowed list")));
+        return Ok(Err(Refusal::AccessDenied("this account is not on the allowed list")));
     }
     let mut tx = db.begin().await?;
     let by_sub: Option<(Uuid, bool, String)> =
-        sqlx::query_as("SELECT id, disabled, role FROM users WHERE google_sub = $1 FOR UPDATE")
+        sqlx::query_as(&format!("SELECT id, disabled, role FROM users WHERE {col} = $1 FOR UPDATE"))
             .bind(&id.sub)
             .fetch_optional(&mut *tx)
             .await?;
@@ -372,17 +400,17 @@ pub async fn resolve_user(
         Some((uid, _, _)) => Some(uid),
         None => {
             let by_email: Option<(Uuid, Option<String>)> =
-                sqlx::query_as("SELECT id, google_sub FROM users WHERE email = $1 FOR UPDATE")
+                sqlx::query_as(&format!("SELECT id, {col} FROM users WHERE email = $1 FOR UPDATE"))
                     .bind(&id.email)
                     .fetch_optional(&mut *tx)
                     .await?;
             match by_email {
                 Some((_, Some(_))) => {
-                    return Ok(Err(Refusal::AccessDenied("this email belongs to an account linked to a different Google account")));
+                    return Ok(Err(Refusal::AccessDenied("this email belongs to an account linked to a different sign-in")));
                 }
                 // Link Google to the existing account (password or importer placeholder).
                 Some((uid, None)) => {
-                    sqlx::query("UPDATE users SET google_sub = $2 WHERE id = $1").bind(uid).bind(&id.sub).execute(&mut *tx).await?;
+                    sqlx::query(&format!("UPDATE users SET {col} = $2 WHERE id = $1")).bind(uid).bind(&id.sub).execute(&mut *tx).await?;
                     Some(uid)
                 }
                 None => None,
@@ -415,7 +443,7 @@ pub async fn resolve_user(
             let Some((role, inv_id)) = role else { return Ok(Err(Refusal::InviteRequired)) };
             let name = id.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| id.email.split('@').next().unwrap_or("user").to_string());
             let uid = new_id();
-            sqlx::query("INSERT INTO users (id, email, name, role, google_sub) VALUES ($1, $2, $3, $4, $5)")
+            sqlx::query(&format!("INSERT INTO users (id, email, name, role, {col}) VALUES ($1, $2, $3, $4, $5)"))
                 .bind(uid)
                 .bind(&id.email)
                 .bind(name.chars().take(100).collect::<String>())
