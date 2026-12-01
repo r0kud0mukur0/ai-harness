@@ -1004,7 +1004,6 @@ label.option-row input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 
 @media(max-width: 900px) { .chat-panel-controls { display: none; } }
 
 /* The empty conversation has one action: write a message. */
-.main:has(#empty-state:not([hidden])):not(.has-workspace-panel) .topbar-actions { visibility: hidden; }
 .main:has(#empty-state:not([hidden])):not(.has-workspace-panel) .empty-state { bottom: 52%; justify-content: flex-end; padding-bottom: 32px; }
 .main:has(#empty-state:not([hidden])):not(.has-workspace-panel) .composer-wrap { bottom: auto; top: 48%; background: none; }
 .sidebar-account { display:flex;align-items:center;gap:10px;min-height:56px;border-radius:0;color:var(--text); }
