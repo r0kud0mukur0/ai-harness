@@ -44,14 +44,15 @@ export async function loadPresets() {
   }
 }
 
-export function openLibrary({ tab = 'prompts', onChanged } = {}) {
+export function openLibrary({ tab = 'prompts', onChanged, container = null } = {}) {
   const content = h('div', { class: 'library' });
   const tablist = h('div', { class: 'library-tabs', role: 'tablist', 'aria-label': 'Library sections' });
   const panel = h('div', { class: 'library-panel', role: 'tabpanel' });
   content.append(tablist, panel);
 
-  const modal = openModal({ title: 'Library', wide: true, content });
-  modal.dialog.classList.add('modal-wide');
+  if (container) { tablist.hidden = true; container.replaceChildren(content); }
+  const modal = container ? { close() {}, body: container, dialog: container } : openModal({ title: 'Library', wide: true, content });
+  if (!container) modal.dialog.classList.add('modal-wide');
 
   let active = tab === 'presets' ? 'presets' : 'prompts';
   const tabButtons = new Map();

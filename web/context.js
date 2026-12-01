@@ -8,7 +8,7 @@ const btn = (text, onclick, extra = {}) => h('button', { class: 'btn', type: 'bu
 
 // ---------- Custom instructions ----------
 
-function instructionsEditor({ value, max, hint, placeholder, save }) {
+export function instructionsEditor({ value, max, hint, placeholder, save }) {
   const area = h('textarea', { rows: '8', maxlength: String(max), placeholder, 'aria-label': 'Instructions' });
   area.value = value || '';
   const count = h('span', { class: 'muted small' });
@@ -121,12 +121,21 @@ export function openScopedArtifacts(scope, { onOpenArtifact } = {}) {
   const noun = scope.conversationId ? 'chat' : 'project';
   const body = h('div');
   const modal = openModal({ title: `${noun === 'chat' ? 'Chat' : 'Project'} artifacts`, content: body });
-  const kind = h('select', { 'aria-label': 'Kind' }, ...['whiteboard', 'sheet', 'dashboard'].map((k) => h('option', { value: k, text: k[0].toUpperCase() + k.slice(1) })));
-  const title = h('input', { type: 'text', placeholder: 'Title', maxlength: '200', 'aria-label': 'Title' });
-  const form = h('form', { class: 'settings-row' }, title, kind, h('button', { class: 'btn primary', type: 'submit', text: 'New artifact' }));
-  const list = h('div', {}, h('p', { class: 'muted', text: 'Loading…' }));
-  body.append(h('p', { class: 'muted small', text: noun === 'chat' ? 'Artifacts made in this chat, by you or the assistant.' : 'Artifacts made in this project or any of its chats.' }), form, list);
-  const open = async (id) => { modal.close(); await onOpenArtifact?.(id); };
+  renderScopedArtifacts(body, scope, { onOpenArtifact: async id => { modal.close(); await onOpenArtifact?.(id); } });
+}
+
+const KIND_LABEL = { whiteboard: 'Whiteboard', sheet: 'Sheet', dashboard: 'Dashboard', document: 'Document' };
+
+/** Artifacts for one chat or project, rendered into any container (inspector, project tab). */
+export function renderScopedArtifacts(body, scope, { onOpenArtifact } = {}) {
+  const noun = scope.conversationId ? 'chat' : 'project';
+  body.replaceChildren();
+  const kind = h('select', { 'aria-label': 'Kind' }, ...['whiteboard', 'sheet', 'dashboard'].map((k) => h('option', { value: k, text: KIND_LABEL[k] })));
+  const title = h('input', { type: 'text', placeholder: 'Title for a new artifact', maxlength: '200', 'aria-label': 'Title' });
+  const form = h('form', { class: 'inline-form' }, title, kind, h('button', { class: 'btn primary', type: 'submit', text: 'Create' }));
+  const list = h('div', { class: 'card-list' }, h('p', { class: 'muted', text: 'Loading…' }));
+  body.append(h('p', { class: 'muted small', text: noun === 'chat' ? 'Artifacts made in this chat, by you or Burrow.' : 'Artifacts made in this project or any of its chats.' }), form, list);
+  const open = async (id) => { await onOpenArtifact?.(id); };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!title.value.trim()) { title.focus(); return; }
@@ -136,9 +145,9 @@ export function openScopedArtifacts(scope, { onOpenArtifact } = {}) {
     } catch (error) { toast(error.message); }
   });
   request('/v1/artifacts', { query: scopeQuery(scope) }).then((v) => {
-    const rows = (v.data || []).map((a) => h('div', { class: 'settings-row' },
-      h('span', { class: 'label', text: `${a.title} · ${a.kind} · updated ${formatDate(a.updated_at)}` }), btn('Open', () => open(a.id))));
-    list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted', text: `No artifacts in this ${noun} yet.` })]));
+    const rows = (v.data || []).map((a) => h('button', { class: 'card-row', type: 'button', onclick: () => open(a.id) },
+      h('span', { class: 'card-row-title', text: a.title || 'Untitled' }), h('span', { class: 'card-row-sub', text: `${KIND_LABEL[a.kind] || a.kind} · updated ${formatDate(a.updated_at)}` })));
+    list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted empty-line', text: `No artifacts in this ${noun} yet. Ask Burrow to make a sheet, board or dashboard, or create one above.` })]));
   }).catch((e) => { list.replaceChildren(h('p', { role: 'alert', text: e.message })); });
 }
 
@@ -146,9 +155,16 @@ export function openScopedArtifacts(scope, { onOpenArtifact } = {}) {
 
 export function openContextKnowledge(scope) {
   const noun = scope.conversationId ? 'chat' : 'project';
-  const base = scope.conversationId ? `/v1/conversations/${scope.conversationId}/knowledge` : `/v1/projects/${scope.projectId}/knowledge`;
   const body = h('div');
   openModal({ title: `${noun === 'chat' ? 'Chat' : 'Project'} knowledge`, content: body, wide: true });
+  renderContextKnowledge(body, scope);
+}
+
+/** Pinned knowledge for one chat or project, rendered into any container. */
+export function renderContextKnowledge(body, scope) {
+  const noun = scope.conversationId ? 'chat' : 'project';
+  const base = scope.conversationId ? `/v1/conversations/${scope.conversationId}/knowledge` : `/v1/projects/${scope.projectId}/knowledge`;
+  body.replaceChildren();
   const pinsEl = h('div');
   const status = h('p', { class: 'muted small', role: 'status' });
   const picker = h('div');
@@ -163,7 +179,7 @@ export function openContextKnowledge(scope) {
   const render = (pins) => {
     pinned = new Set(pins.map((p) => p.ref_id));
     pinsEl.replaceChildren(...(pins.length ? pins.map((p) => h('div', { class: 'settings-row' },
-      h('span', { class: 'label', text: `${p.type === 'file' ? '📄' : '📚'} ${p.name || 'Unavailable'}${p.type === 'file' && p.status && p.status !== 'ready' ? ` · ${p.status}` : ''}` }),
+      h('span', { class: 'label', text: `${p.name || 'Unavailable'} · ${p.type === 'file' ? 'Document' : 'Knowledge base'}${p.type === 'file' && p.status && p.status !== 'ready' ? ` · ${p.status}` : ''}` }),
       btn('Remove', async () => { try { await request(`${base}/${p.id}`, { method: 'DELETE' }); load(); } catch (e) { toast(e.message); } }),
     )) : [h('p', { class: 'muted', text: 'Nothing pinned yet.' })]));
     renderPicker();
@@ -201,8 +217,13 @@ export function openContextKnowledge(scope) {
 // ---------- Skills and connectors ----------
 
 export function openProjectIntegrations(project) {
-  const body = h('div', {}, h('p', { class: 'muted', text: 'Loading…' }));
+  const body = h('div');
   openModal({ title: `Skills & connectors · ${project.name}`, content: body });
+  renderProjectIntegrations(body, project);
+}
+
+export function renderProjectIntegrations(body, project) {
+  body.replaceChildren(h('p', { class: 'muted', text: 'Loading…' }));
   const badge = (scope) => h('span', { class: 'muted small', text: scope === 'project' ? 'This project' : 'All projects' });
   request(`/v1/projects/${project.id}/integrations`).then((v) => {
     body.replaceChildren(
@@ -211,7 +232,7 @@ export function openProjectIntegrations(project) {
       h('h3', { text: 'Connectors' }),
       ...(v.connectors.length ? v.connectors.map((c) => h('div', { class: 'settings-row' },
         h('span', { class: 'label', text: `${c.name} · ${c.tool_count} tools${c.last_error ? ' · needs attention' : ''}` }), badge(c.scope))) : [h('p', { class: 'muted', text: 'No connectors available.' })]),
-      h('p', { class: 'muted small', text: 'Change which projects can use a skill or connector from Memory & skills and Connectors.' }),
+      h('p', { class: 'muted small', text: 'Change which projects can use a skill or connector from Memory and Integrations.' }),
     );
   }).catch((e) => { body.replaceChildren(h('p', { role: 'alert', text: e.message })); });
 }

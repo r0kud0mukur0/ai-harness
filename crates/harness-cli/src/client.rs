@@ -317,7 +317,9 @@ async fn bounded_json(response: reqwest::Response) -> anyhow::Result<Value> {
     let status = response.status(); let mut stream = response.bytes_stream(); let mut body = Vec::new();
     while let Some(chunk) = stream.next().await { let chunk = chunk?; anyhow::ensure!(body.len() + chunk.len() <= 2 * 1024 * 1024, "response exceeds 2 MiB"); body.extend(chunk); }
     let value = if body.is_empty() { Value::Null } else { serde_json::from_slice::<Value>(&body).context("server returned non-JSON response")? };
-    if !status.is_success() { bail!("{} ({status})", value["error"]["message"].as_str().unwrap_or("request failed")); }
+    if !status.is_success() {
+        return Err(ApiError { status: status.as_u16(), code: value["error"]["code"].as_str().map(str::to_string), message: format!("{} ({status})", value["error"]["message"].as_str().unwrap_or("request failed")), gate: false }.into());
+    }
     Ok(value)
 }
 
@@ -343,9 +345,7 @@ async fn check(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     if status.is_redirection() {
         let to = resp.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or("");
         if to.contains("cloudflareaccess.com") {
-            bail!(
-                "Cloudflare Access stopped the request: set or fix the service token with `burrow login --service-token`"
-            );
+            return Err(ApiError { status: status.as_u16(), code: None, gate: true, message: "Cloudflare Access stopped the request: set or fix the service token with `burrow login --service-token`".into() }.into());
         }
         bail!("unexpected redirect ({status}) to {to}");
     }
@@ -358,14 +358,33 @@ async fn check(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     if parsed.as_ref().and_then(|v| v["error"]["code"].as_str()) == Some("tailscale_required") {
         bail!("the server only accepts Tailscale connections: use its .ts.net address with Tailscale on");
     }
-    match status {
-        StatusCode::UNAUTHORIZED => bail!("not signed in or the session expired: run `burrow login` ({msg})"),
+    let code = parsed.as_ref().and_then(|v| v["error"]["code"].as_str().map(str::to_string));
+    let err = |message: String, gate: bool| -> anyhow::Error { ApiError { status: status.as_u16(), code: code.clone(), message, gate }.into() };
+    Err(match status {
+        StatusCode::UNAUTHORIZED => err(format!("not signed in or the session expired: run `burrow login` ({msg})"), false),
         StatusCode::FORBIDDEN if text.contains("password_change_required") => {
-            bail!("your admin set a temporary password: run `burrow passwd` to choose your own")
+            err("your admin set a temporary password: run `burrow account password` to choose your own".into(), false)
         }
         StatusCode::FORBIDDEN if text.contains("<html") || text.contains("cloudflare") => {
-            bail!("Cloudflare Access refused the service token: check it with `burrow login --service-token`")
+            err("Cloudflare Access refused the service token: check it with `burrow login --service-token`".into(), true)
         }
-        _ => bail!("{msg} ({status})"),
+        _ => err(format!("{msg} ({status})"), false),
+    })
+}
+
+/// An error answer from the server. `Display` is the user-facing message.
+#[derive(Debug)]
+pub struct ApiError {
+    pub status: u16,
+    pub code: Option<String>,
+    pub message: String,
+    /// Refused by an access gate in front of the server, not by Burrow.
+    pub gate: bool,
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
     }
 }
+impl std::error::Error for ApiError {}

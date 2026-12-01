@@ -1,57 +1,71 @@
+// The Burrow web app shell: sign-in, the five destinations (Chats,
+// Automations, Memory, Integrations, Settings) and hash routing between them.
 import { ChatPanels } from './chat-panels.js';
 import { installSplitWorkspace } from './split-workspace.js';
-import { openProjects } from './projects.js';
+import { renderProjectPage, renderProjectsLibrary, openCreateProject } from './projects.js';
 import { request, getToken, setToken, clearToken, onUnauthorized } from './api.js';
 import { Chat } from './chat.js';
 import { Sidebar } from './sidebar.js';
-import { openSettings } from './settings.js';
-import { openMcp, resetMcp } from './mcp.js';
+import { renderSettings, privacyContent } from './settings.js';
+import { resetMcp } from './mcp.js';
 import { Remote } from './remote.js';
-import { openInbox, openJobs, startInboxBadge } from './autonomy.js';
+import { openInbox, startInboxBadge } from './autonomy.js';
+import { renderAutomations } from './automations.js';
+import { renderMemory } from './memory.js';
+import { renderIntegrations } from './integrations.js';
 import { openKnowledge } from './knowledge.js';
-import { startLearningEvents, openLearning } from './learning.js';
-import { toast, browserName, FALLBACK_MODELS, h, openModal, closeAllModals, closeWorkspacePage } from './ui.js';
+import { startLearningEvents } from './learning.js';
+import { toast, browserName, FALLBACK_MODELS, h, openModal, closeAllModals, icon, segmented, popoverMenu, mountView } from './ui.js';
 import { googleAvailable, startGoogleSignIn, completeGoogleSignIn } from './oauth.js';
-import { openAdmin } from './admin.js';
-import { openLibrary, loadPresets } from './library.js';
+import { loadPresets } from './library.js';
 import { FolderBar } from './chatmeta.js';
 import { SlashPrompts } from './slash.js';
 import { requirePasswordChange } from './passwordgate.js';
 import { Artifacts } from './artifacts.js';
 import { requestedArtifact } from './artifact-pwa.js';
-import { openMeetings } from './meetings.js';
-import { openCaptures, resetLifeOS } from './lifeos.js';
-import { openActivity } from './activity.js';
+import { resetLifeOS } from './lifeos.js';
+import { startRouter, href } from './router.js';
 
-const authScreen = document.getElementById('auth-screen');
-const authForm = document.getElementById('auth-form');
-const authRegister = document.getElementById('auth-register-fields');
-const authInvite = document.getElementById('auth-invite');
-const authName = document.getElementById('auth-name');
-const authEmail = document.getElementById('auth-email');
-const authPassword = document.getElementById('auth-password');
-const authSubmit = document.getElementById('auth-submit');
-const authToggle = document.getElementById('auth-toggle');
-const authError = document.getElementById('auth-error');
-const authSub = document.getElementById('auth-sub');
+const $ = id => document.getElementById(id);
+const authScreen = $('auth-screen');
+const authForm = $('auth-form');
+const authRegister = $('auth-register-fields');
+const authInvite = $('auth-invite');
+const authName = $('auth-name');
+const authEmail = $('auth-email');
+const authPassword = $('auth-password');
+const authSubmit = $('auth-submit');
+const authToggle = $('auth-toggle');
+const authError = $('auth-error');
+const authSub = $('auth-sub');
+const authHint = $('auth-hint');
+const authGoogle = $('auth-google');
+const authGoogleButton = $('auth-google-btn');
 
-const shell = document.getElementById('shell');
+const shell = $('shell');
 const main = document.querySelector('.main');
-const newChatButton = document.getElementById('new-chat');
-const artifactsButton = document.getElementById('artifacts-btn');
-const settingsButton = document.getElementById('settings-btn');
-const settingsTopButton = document.getElementById('settings-top-btn');
-const searchInput = document.getElementById('search');
-const menuButton = document.getElementById('menu-btn');
-const drawerScrim = document.getElementById('drawer-scrim');
-const inboxButton = document.getElementById('inbox-btn');
-const inboxBadge = document.getElementById('inbox-badge');
-const jobsButton = document.getElementById('jobs-btn');
-let inboxPoll = null;
-const authGoogle = document.getElementById('auth-google');
-const authGoogleButton = document.getElementById('auth-google-btn');
-const presetSelect = document.getElementById('preset-select');
-const projectSelect = document.getElementById('project-select');
+const destEl = $('dest-view');
+const searchInput = $('search');
+const inboxBadge = $('inbox-badge');
+const integrationsBadge = $('integrations-badge');
+const contextEl = $('new-chat-context');
+
+// Fill the icon placeholders in the static markup from the shared icon set.
+for (const node of document.querySelectorAll('[data-icon]')) node.replaceWith(icon(node.dataset.icon, node.classList.contains('rail-icon') ? 22 : 20));
+
+// Build | Plan: a two-segment control that behaves like the <select> chat.js expects.
+const modeHost = $('chat-mode');
+let modeValue = 'build';
+const modeControl = segmented([{ value: 'build', label: 'Build' }, { value: 'plan', label: 'Plan' }], 'build', value => {
+  modeValue = value;
+  modeControl.dispatchEvent(new Event('change'));
+}, { role: 'radiogroup', label: 'Mode', compact: true });
+modeControl.id = 'chat-mode';
+modeControl.classList.add('mode-toggle');
+modeControl.title = modeHost.title;
+modeHost.replaceWith(modeControl);
+Object.defineProperty(modeControl, 'value', { get: () => modeValue, set: value => { modeValue = value === 'plan' ? 'plan' : 'build'; modeControl.set(modeValue); } });
+Object.defineProperty(modeControl, 'disabled', { get: () => modeControl.buttons[0].disabled, set: value => { for (const b of modeControl.buttons) b.disabled = !!value; } });
 
 let user = null;
 let sessionToken = getToken();
@@ -59,149 +73,319 @@ let sessionVersion = 0;
 let authMode = 'signin';
 let authBusy = false;
 let artifactsOpen = false;
+let inboxPoll = null;
+let integrationsPoll = 0;
+let currentPage = null;   // { key, mod } for whatever fills #dest-view
+let currentRoute = { dest: 'chats', parts: [] };
+let artifactReturn = null; // where "Back" in the artifact editor goes
 // Only an expired-session reauthentication keeps a draft, in memory and bound
 // to the same account. Explicit sign-out still clears it.
 let suspendedDraft = null;
 
+// What a new chat starts with, shown as removable chips above the composer.
+let pending = {};
+let queuedContext = null;
+let projects = [];
+let presets = [];
+
 const sidebar = new Sidebar({
-  onOpen: (id) => {
-    if (!showChat()) return;
-    closeDrawer();
-    chat.openConversation(id);
-  },
-  onRenamed: (id, title) => {
-    if (!artifactsOpen && chat.conversationId === id) {
-      chat.titleEl.textContent = title || 'New chat';
-      setDocumentTitle(title);
-    }
-  },
-  onArchived: (id) => {
-    if (!artifactsOpen && chat.conversationId === id) chat.titleEl.textContent = chat.conversation?.title || 'New chat';
-  },
-  onDeleted: (id) => {
-    if (chat.conversationId === id) {
-      chat.newChat();
-      if (artifactsOpen) artifacts.setTitle(artifacts.artifact?.title || 'Artifacts');
-    }
-  },
+  onOpen: id => router.go(href('chats', id)),
+  onRenamed: (id, title) => { if (chat.conversationId === id) setChatTitle(title); },
+  onArchived: id => { if (chat.conversationId === id) setChatTitle(chat.conversation?.title); },
+  onDeleted: id => { if (chat.conversationId === id) router.go('#/chats/new', { replace: true }); },
+  onSelecting: on => { $('select-btn').setAttribute('aria-pressed', String(on)); },
 });
 
 const chat = new Chat({
   getUserId: () => user?.id,
   onTitle: (id, title) => {
     if (id) sidebar.updateTitle(id, title);
-    if (!artifactsOpen && chat.conversationId === id) {
-      chat.titleEl.textContent = title || 'New chat';
-      setDocumentTitle(title);
-    }
+    if (chat.conversationId === id) setChatTitle(title);
   },
-  onConversation: (conversation) => {
+  onConversation: conversation => {
     if (!conversation) return;
     sidebar.upsert(conversation);
-    if (!artifactsOpen && chat.conversationId === conversation.id) {
-      chat.titleEl.textContent = conversation.title || 'New chat';
-      setDocumentTitle(conversation.title);
+    if (chat.conversationId === conversation.id) setChatTitle(conversation.title);
+  },
+  onActive: id => {
+    sidebar.setActive(id);
+    panels.setConversation(id);
+    renderContext();
+    // A new chat gets its address once the server creates it.
+    if (id && currentRoute.dest === 'chats' && !currentRoute.library && !currentRoute.projectId && !artifactsOpen) {
+      router.silent(href('chats', id));
+      currentRoute = { ...currentRoute, chatId: id, newChat: false, parts: [id] };
     }
   },
-  onActive: (id) => { projectSelect.hidden=!!id; sidebar.setActive(id); panels.setConversation(id); },
   onStreaming: () => {},
-  onDetail: (detail) => remote.setDetail(detail),
-  onNewChat: () => { presetSelect.value = ''; projectSelect.value=''; projectSelect.hidden=false; },
+  onDetail: detail => remote.setDetail(detail),
+  onNewChat: () => { pending = queuedContext || {}; queuedContext = null; renderContext(); },
   newChatOptions: () => {
     const options = {};
-    if(projectSelect.value) options.project_id = projectSelect.value;
-    if (presetSelect.value) options.preset_id = presetSelect.value;
+    if (pending.projectId) options.project_id = pending.projectId;
+    if (pending.presetId) options.preset_id = pending.presetId;
     const folder = folderBar.filter.folder_id;
     if (folder && folder !== 'none') options.folder_id = folder;
     return options;
   },
 });
+// The attach button (added by the chat) and Build | Plan share the left of the row.
+document.querySelector('.composer-left')?.append(modeControl);
 
 const splitWorkspace = installSplitWorkspace({ main, chat });
 sidebar.callbacks.onSplit = id => splitWorkspace.add(id);
-const panels = new ChatPanels({ main, chat, onSplit: id => splitWorkspace.add(id), onOpenArtifact: id => openArtifactById(id) });
+const panels = new ChatPanels({ main, chat, onSplit: id => splitWorkspace.add(id), onOpenArtifact: (id, from) => openArtifactById(id, from) });
 
 const artifacts = new Artifacts({
-  onTitle: (title) => {
-    if (!artifactsOpen) return;
-    chat.titleEl.textContent = title;
-    setDocumentTitle(title);
-  },
+  onTitle: title => { if (artifactsOpen) { $('chat-title').textContent = title; setDocumentTitle(title); } },
+  onBack: () => router.go(artifactReturn || '#/chats/artifacts'),
+  backLabel: () => (artifactReturn ? (artifactReturn.includes('/project/') ? 'Project' : 'Chat') : 'Library'),
 });
 
-function showArtifacts() {
-  closeDrawer();
-  artifactsOpen = true;
-  main.classList.add('artifacts-open');
-  artifacts.open();
-}
+const remote = new Remote({ chat, sidebar, onOpen: id => router.go(href('chats', id)) });
 
-async function openArtifactById(id) {
-  if (artifacts.artifact?.id !== id && !artifacts.canReplace()) return false;
-  closeDrawer(); artifactsOpen = true; main.classList.add('artifacts-open'); artifacts.root.hidden = false;
-  await artifacts.openArtifact(id, { force: true });
-  return artifacts.artifact?.id === id;
-}
-
-function showChat(force = false) {
-  if (!artifacts.stop(force)) return false;
-  artifactsOpen = false;
-  main.classList.remove('artifacts-open');
-  const title = chat.conversation?.title || 'New chat';
-  chat.titleEl.textContent = title;
-  setDocumentTitle(chat.conversation?.title || '');
-  return true;
-}
-
-const remote = new Remote({
-  chat,
-  sidebar,
-  onOpen: (id) => { if (!showChat()) return; closeDrawer(); chat.openConversation(id); },
-});
-
-const folderBar = new FolderBar({
-  container: document.getElementById('folder-bar'),
-  onChange: (filter) => sidebar.setFilter(filter),
-});
+const folderBar = new FolderBar({ container: $('folder-bar'), onChange: filter => sidebar.setFilter(filter) });
 sidebar.callbacks.onTagsChanged = () => folderBar.load();
+sidebar.callbacks.onProjects = list => { projects = list.filter(p => !p.archived); renderContext(); };
+sidebar.callbacks.onNewProjectChat = id => startNewChat({ projectId: id });
 
 const slash = new SlashPrompts({
-  textarea: document.getElementById('composer-input'),
-  form: document.getElementById('composer'),
+  textarea: $('composer-input'),
+  form: $('composer'),
   commands: [
-    { command: 'help', title: 'Explore tools and integrations', action: () => openTools() },
-    { command: 'new', title: 'Start a new chat', action: () => newChatButton.click() },
-    { command: 'chats', title: 'Find a conversation', action: () => { openDrawer(); searchInput.focus(); } },
-    { command: 'projects', title: 'Browse projects', action: () => document.getElementById('projects-btn').click() },
+    { command: 'new', title: 'Start a new chat', action: () => startNewChat() },
+    { command: 'chats', title: 'Find a conversation', action: () => { router.go('#/chats'); searchInput.focus(); } },
+    { command: 'projects', title: 'Browse projects', action: () => router.go('#/chats/projects') },
+    { command: 'artifacts', title: 'Documents, boards and sheets', action: () => router.go('#/chats/artifacts') },
+    { command: 'knowledge', title: 'Your reference documents', action: () => router.go('#/chats/knowledge') },
     { command: 'model', title: 'Choose your model', action: () => { chat.modelEl.focus(); try { chat.modelEl.showPicker(); } catch {} } },
-    { command: 'connectors', title: 'Connect your apps', action: () => document.getElementById('mcp-btn').click() },
-    { command: 'artifacts', title: 'Documents, boards and sheets', action: () => artifactsButton.click() },
-    { command: 'knowledge', title: 'Your reference documents', action: () => document.getElementById('knowledge-btn').click() },
     { command: 'notes', title: 'Quick notes', action: () => panels.open('notes') },
-    { command: 'jobs', title: 'Scheduled work', action: () => jobsButton.click() },
-    { command: 'inbox', title: 'Notifications and approvals', action: () => inboxButton.click() },
+    { command: 'automations', title: 'Scheduled work', action: () => router.go('#/automations') },
+    { command: 'memory', title: 'What Burrow remembers', action: () => router.go('#/memory') },
+    { command: 'integrations', title: 'Connect your apps', action: () => router.go('#/integrations') },
+    { command: 'notifications', title: 'Notifications', action: () => openNotifications() },
     { command: 'cancel', title: 'Stop the current reply', action: () => chat.stop() },
-    { command: 'settings', title: 'Account and preferences', action: () => openSettingsModal() },
+    { command: 'settings', title: 'Account and preferences', action: () => router.go('#/settings') },
   ],
 });
 
-async function loadPresetOptions() {
-  const presets = await loadPresets();
-  const current = presetSelect.value;
-  presetSelect.replaceChildren(
-    h('option', { value: '', text: 'No preset' }),
-    ...presets.map((preset) => h('option', { value: preset.id, text: preset.name })),
-  );
-  presetSelect.value = presets.some((preset) => preset.id === current) ? current : '';
-  presetSelect.hidden = presets.length === 0;
+// ---------- new chat context ----------
+
+function startNewChat(context = {}) {
+  queuedContext = context;
+  if (currentRoute.dest === 'chats' && currentRoute.newChat && !artifactsOpen && !chat.conversationId) {
+    // Already on a blank chat: apply the context in place.
+    pending = queuedContext; queuedContext = null; renderContext();
+    chat.inputEl.focus();
+    return;
+  }
+  router.go('#/chats/new');
 }
 
-// A preset only applies when the chat is created; hide the picker once it exists.
-presetSelect.addEventListener('change', () => {
-  if (chat.conversationId && presetSelect.value) {
-    toast('Presets apply to new chats. Start a new chat to use this one.', 'info');
+function renderContext() {
+  const chips = [];
+  if (!chat.conversationId) {
+    const project = pending.projectId && projects.find(p => p.id === pending.projectId);
+    if (pending.projectId) chips.push(chip(`Project · ${project?.name || 'Project'}`, () => { pending = { ...pending, projectId: '' }; renderContext(); }));
+    const preset = pending.presetId && presets.find(p => p.id === pending.presetId);
+    if (pending.presetId) chips.push(chip(`Preset · ${preset?.name || 'Preset'}`, () => { pending = { ...pending, presetId: '' }; renderContext(); }));
   }
+  contextEl.replaceChildren(...chips);
+  contextEl.hidden = !chips.length;
+}
+function chip(text, remove) {
+  return h('span', { class: 'context-chip' }, h('span', { text }), h('button', { type: 'button', class: 'chip-remove', 'aria-label': `Remove ${text}`, title: 'Remove', onclick: remove }, icon('close', 14)));
+}
+
+// ---------- header menus ----------
+
+$('new-btn').addEventListener('click', event => popoverMenu(event.currentTarget, [
+  { label: 'New chat', icon: 'compose', onclick: () => startNewChat() },
+  { label: 'New chat in project…', icon: 'folder', disabled: !projects.length, onclick: () => choose('New chat in project', projects.map(p => ({ label: p.name, onclick: () => startNewChat({ projectId: p.id }) }))) },
+  { label: 'New chat from preset…', icon: 'sliders', disabled: !presets.length, onclick: () => choose('New chat from preset', presets.map(p => ({ label: p.name, onclick: () => startNewChat({ presetId: p.id }) }))) },
+  { separator: true },
+  { label: 'New project', icon: 'plus', onclick: () => createProject() },
+], { label: 'New' }));
+
+$('library-btn').addEventListener('click', event => popoverMenu(event.currentTarget, [
+  { label: 'Projects', icon: 'folder', onclick: () => router.go('#/chats/projects') },
+  { label: 'Artifacts', icon: 'artifacts', onclick: () => router.go('#/chats/artifacts') },
+  { label: 'Knowledge', icon: 'knowledge', onclick: () => router.go('#/chats/knowledge') },
+], { label: 'Library' }));
+
+$('bell-btn').addEventListener('click', () => openNotifications());
+$('select-btn').addEventListener('click', () => sidebar.setSelecting(!sidebar.selecting));
+$('chat-title').addEventListener('click', () => {
+  const c = chat.conversation;
+  if (!artifactsOpen && c && (!c.owner_id || c.owner_id === user?.id)) sidebar.rename(c);
 });
+
+function choose(title, items) {
+  const list = h('div', { class: 'choice-list' }, ...items.map(item => h('button', { class: 'card-row', type: 'button', onclick: () => { modal.close(); item.onclick(); } }, h('span', { class: 'card-row-title', text: item.label }))));
+  const modal = openModal({ title, content: list });
+}
+function createProject() { openCreateProject({ onCreated: p => { sidebar.load(true); router.go(`#/chats/project/${encodeURIComponent(p.id)}`); } }); }
+function openNotifications() {
+  openInbox({ onOpenConversation: id => router.go(href('chats', id)), onUnreadChanged: () => inboxPoll?.refresh() });
+}
+
+// ---------- routing ----------
+
+function pageKey(route) {
+  if (route.dest === 'chats') {
+    if (route.projectId) return `project:${route.projectId}`; // tabs switch in place
+    if (route.library === 'projects') return 'lib:projects';
+    if (route.library === 'knowledge') return `lib:knowledge:${route.itemId}`;
+    return null;
+  }
+  if (route.dest === 'automations') return `automations:${route.parts.join('/')}`;
+  return route.dest;
+}
+
+async function guard(route) {
+  if (!user) return true;
+  const toArtifacts = route.dest === 'chats' && route.library === 'artifacts';
+  if (artifactsOpen && !toArtifacts && !artifacts.stop()) return false;
+  const key = pageKey(route);
+  if (currentPage && currentPage.key !== key && destEl._view) {
+    if (!await destEl._view.leave()) return false;
+    destEl._view = null;
+  }
+  return true;
+}
+
+function onRoute(route) {
+  if (!user) return;
+  currentRoute = route;
+  shell.dataset.dest = route.dest;
+  for (const link of document.querySelectorAll('.rail-link')) {
+    if (link.dataset.dest === route.dest) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  }
+  if (!(route.dest === 'chats' && route.library === 'artifacts') && location.pathname.startsWith('/artifact-app/')) history.replaceState(null, '', `/${location.hash}`);
+  shell.classList.remove('chat-open', 'page-open');
+  if (route.dest !== 'chats') {
+    showPage(route, pageKey(route));
+    setDocumentTitle({ automations: 'Automations', memory: 'Memory', integrations: 'Integrations', settings: 'Settings' }[route.dest]);
+    return;
+  }
+  if (route.projectId || route.library === 'projects' || route.library === 'knowledge') {
+    shell.classList.add('page-open');
+    showPage(route, pageKey(route));
+    return;
+  }
+  hidePage();
+  if (route.library === 'artifacts') { showArtifactsRoute(route.itemId); return; }
+  leaveArtifacts();
+  if (route.chatId) {
+    shell.classList.add('chat-open');
+    if (chat.conversationId !== route.chatId) chat.openConversation(route.chatId);
+    else chat.inputEl.focus();
+  } else if (route.newChat) {
+    shell.classList.add('chat-open');
+    // Keep a draft typed into a blank chat unless a new context was asked for.
+    if (chat.conversationId || queuedContext || !chat.inputEl.value) chat.newChat();
+    chat.inputEl.focus();
+  }
+  setDocumentTitle(chat.conversation?.title || '');
+}
+
+function showPage(route, key) {
+  destEl.hidden = false;
+  if (currentPage?.key !== key) {
+    destEl._view?.dispose();
+    destEl._view = null;
+    destEl.replaceChildren();
+    currentPage = { key, mod: buildPage(route) };
+    destEl.scrollTop = 0;
+  }
+  currentPage.mod?.update?.(route.parts, route);
+}
+
+function hidePage() {
+  if (currentPage) { destEl._view?.dispose(); destEl._view = null; destEl.replaceChildren(); currentPage = null; }
+  destEl.hidden = true;
+}
+
+function pageWithHeader(title, actions = []) {
+  const view = mountView({ container: destEl, title });
+  view.body.classList.add('page');
+  const body = h('div', { class: 'page-body' });
+  view.body.append(h('header', { class: 'page-header' },
+    h('a', { class: 'icon-btn back-btn', href: '#/chats', 'aria-label': 'Back to Chats', title: 'Back to Chats' }, icon('back')),
+    h('div', { class: 'page-title-block' }, h('h1', { class: 'page-title', text: title })),
+    h('div', { class: 'page-actions' }, ...actions)), body);
+  return { view, body };
+}
+
+function buildPage(route) {
+  const openChat = id => router.go(href('chats', id));
+  if (route.dest === 'automations') return renderAutomations(destEl, { route: route.parts, user, onOpenConversation: openChat, go: path => router.go(path) });
+  if (route.dest === 'memory') return renderMemory(destEl, { onLearned: card => chat.addLearned(card) });
+  if (route.dest === 'integrations') return renderIntegrations(destEl, { user, onAttach: file => { router.go('#/chats/new'); chat.attachments.addStoredFile(file); }, onCounts: setIntegrationsBadge });
+  if (route.dest === 'settings') return renderSettings(destEl, {
+    user, googleAvailable: !authGoogle.hidden,
+    onSignOut: () => showAuth(), onDeleted: () => showAuth(),
+    onUserChanged: updated => { user = updated; },
+    onLibraryChanged: () => { slash.refresh(); loadPresetOptions(); },
+  });
+  if (route.projectId) return renderProjectPage(destEl, {
+    projectId: route.projectId, tab: route.tab,
+    onOpenConversation: openChat,
+    onOpenArtifact: (id, from) => openArtifactById(id, from),
+    onNewChat: id => startNewChat({ projectId: id }),
+    onChanged: () => sidebar.load(true),
+  });
+  if (route.library === 'projects') {
+    const { body } = pageWithHeader('Projects', [h('button', { class: 'btn primary', type: 'button', onclick: createProject }, icon('plus', 18), h('span', { text: 'New project' }))]);
+    renderProjectsLibrary(body, { onCreate: createProject });
+    return null;
+  }
+  if (route.library === 'knowledge') {
+    const inner = h('div');
+    const { view, body } = pageWithHeader('Knowledge');
+    body.append(inner);
+    const nested = openKnowledge({ user, container: inner, initialId: route.itemId });
+    // Leaving the page stops the knowledge view's polling too.
+    const dispose = destEl._view.dispose;
+    destEl._view.dispose = () => { inner._view?.dispose(); dispose(); };
+    void view; void nested;
+    return null;
+  }
+  return null;
+}
+
+function leaveArtifacts() {
+  if (!artifactsOpen) return;
+  artifactsOpen = false;
+  main.classList.remove('artifacts-open');
+  artifacts.root.hidden = true;
+  setChatTitle(chat.conversation?.title);
+}
+
+async function showArtifactsRoute(id) {
+  shell.classList.add('chat-open');
+  const wasOpen = artifactsOpen;
+  artifactsOpen = true;
+  main.classList.add('artifacts-open');
+  artifacts.root.hidden = false;
+  if (id) {
+    if (!wasOpen || artifacts.artifact?.id !== id) await artifacts.openArtifact(id, { force: true });
+  } else {
+    artifactReturn = null;
+    if (!wasOpen || artifacts.artifact || !artifacts.root.childElementCount) await artifacts.showLibrary(true);
+  }
+}
+
+async function openArtifactById(id, from = {}) {
+  if (artifacts.artifact?.id !== id && !artifacts.canReplace()) return false;
+  artifactReturn = from?.fromChat ? href('chats', from.fromChat) : from?.fromProject ? `#/chats/project/${encodeURIComponent(from.fromProject)}/artifacts` : null;
+  router.go(href('chats', 'artifacts', id));
+  return true;
+}
+
+const router = startRouter({ onRoute, guard });
+
+// ---------- auth ----------
 
 onUnauthorized(() => showAuth(true));
 window.addEventListener('harness-account-changed', event => {
@@ -210,41 +394,37 @@ window.addEventListener('harness-account-changed', event => {
   showAuth(false, false);
   if (replacement) bootstrap();
 });
-window.addEventListener('beforeunload', (event) => {
-  if (suspendedDraft) { event.preventDefault(); event.returnValue = ''; }
-});
+window.addEventListener('beforeunload', event => { if (suspendedDraft) { event.preventDefault(); event.returnValue = ''; } });
 
-function setDocumentTitle(title) {
-  document.title = title ? `${title} · Burrow` : 'Burrow';
+function setDocumentTitle(title) { document.title = title ? `${title} · Burrow` : 'Burrow'; }
+function setChatTitle(title) {
+  if (artifactsOpen) return;
+  $('chat-title').textContent = title || 'New chat';
+  if (currentRoute.dest === 'chats' && !currentPage) setDocumentTitle(title || '');
 }
 
 function setAuthMode(mode) {
   authMode = mode;
   const register = mode === 'register';
   authRegister.hidden = !register;
-  authSub.textContent = register ? 'Redeem an invite to create your account' : 'Sign in to continue';
+  authSub.textContent = register ? 'Redeem an invite to create your account' : 'Sign in to your Burrow server';
   authSubmit.textContent = register ? 'Create account' : 'Sign in';
   authToggle.textContent = register ? 'Already have an account?' : 'Have an invite code?';
+  authHint.hidden = register;
   authPassword.autocomplete = register ? 'new-password' : 'current-password';
   authPassword.minLength = register ? 10 : 0;
   authError.textContent = '';
   authGoogleButton.textContent = register ? 'Create account with Google' : 'Continue with Google';
 }
 
-googleAvailable().then((available) => { authGoogle.hidden = !available; });
-
+googleAvailable().then(available => { authGoogle.hidden = !available; });
 authGoogleButton.addEventListener('click', async () => {
   const invite = authInvite.value.trim();
-  if (authMode === 'register' && !invite) {
-    authError.textContent = 'Enter the invite code first.';
-    return;
-  }
-  try {
-    await startGoogleSignIn({ invite: authMode === 'register' ? invite : undefined });
-  } catch (error) {
-    authError.textContent = error.message || "Can't start Google sign-in";
-  }
+  if (authMode === 'register' && !invite) { authError.textContent = 'Enter the invite code first.'; return; }
+  try { await startGoogleSignIn({ invite: authMode === 'register' ? invite : undefined }); }
+  catch (error) { authError.textContent = error.message || "Can't start Google sign-in"; }
 });
+$('auth-privacy').addEventListener('click', () => openModal({ title: 'Privacy', content: privacyContent(), sheet: true }));
 
 function showAuth(reauthenticate = false, removeToken = true) {
   sessionVersion++;
@@ -253,11 +433,12 @@ function showAuth(reauthenticate = false, removeToken = true) {
   } else if (!reauthenticate) suspendedDraft = null;
   sessionToken = removeToken ? null : getToken();
   closeAllModals();
-  closeDrawer(false);
+  hidePage();
   resetLifeOS();
   resetMcp();
   inboxPoll?.stop();
   inboxPoll = null;
+  window.clearInterval(integrationsPoll);
   stopLearning?.();
   stopLearning = null;
   if (removeToken) clearToken();
@@ -278,12 +459,14 @@ function showAuth(reauthenticate = false, removeToken = true) {
   folderBar.selectedFolder = null; folderBar.selectedTag = null;
   folderBar.render();
   sidebar.closeMenu();
+  sidebar.setSelecting(false);
   sidebar.filter = {}; sidebar.query = ''; searchInput.value = '';
   sidebar.conversations = [];
   sidebar.nextBefore = null;
   sidebar.render();
-  presetSelect.replaceChildren(); presetSelect.hidden = true;
-  document.getElementById('toast-stack').replaceChildren();
+  pending = {}; queuedContext = null; presets = []; projects = []; renderContext();
+  setIntegrationsBadge(0);
+  $('toast-stack').replaceChildren();
   shell.hidden = true;
   authScreen.hidden = false;
   setAuthMode('signin');
@@ -292,15 +475,28 @@ function showAuth(reauthenticate = false, removeToken = true) {
 }
 
 let stopLearning = null;
-
 function followLearning() {
   stopLearning?.();
   stopLearning = null;
-  if(window.parent!==window || document.querySelector('.chat-pane-frame'))return;
+  if (window.parent !== window || document.querySelector('.chat-pane-frame')) return;
   stopLearning = startLearningEvents((card, kind) => {
     if (card.conversation_id && card.conversation_id === chat.conversationId) chat.addLearned(card);
-    else if (kind === 'learning.learned' && card.status === 'pending') toast('Burrow has something to remember that needs your approval (Settings → Memory & skills).', 'info');
+    else if (kind === 'learning.learned' && card.status === 'pending') toast('Burrow has something to remember that needs your approval. Open Memory → To review.', 'info');
   });
+}
+
+async function loadPresetOptions() { presets = await loadPresets(); renderContext(); }
+
+function setIntegrationsBadge(count) {
+  integrationsBadge.hidden = !count;
+  integrationsBadge.textContent = count > 99 ? '99+' : String(count || '');
+  const link = integrationsBadge.closest('.rail-link');
+  link.setAttribute('aria-label', count ? `Integrations, ${count} waiting on you` : 'Integrations');
+}
+async function pollIntegrations() {
+  if (!user) return;
+  const [approvals, questions] = await Promise.all([request('/v1/approvals').catch(() => null), request('/v1/mcp/elicitations').catch(() => null)]);
+  if (user) setIntegrationsBadge((approvals?.data?.length || 0) + (questions?.data?.length || 0));
 }
 
 async function bootstrap() {
@@ -312,7 +508,6 @@ async function bootstrap() {
     const me = await request('/v1/me');
     if (!current()) return;
     user = me.user;
-    document.getElementById("sidebar-account").textContent = user.name || "Account";
     if (user?.must_change_password) {
       authScreen.hidden = true;
       const changed = await requirePasswordChange();
@@ -331,9 +526,7 @@ async function bootstrap() {
       const list = await request('/v1/models');
       if (Array.isArray(list?.data) && list.data.length) models = list.data;
       defaultModel = list?.default || '';
-    } catch {
-      // Without the list, new chats use the server's default model.
-    }
+    } catch { /* Without the list, new chats use the server's default model. */ }
     if (!current()) return;
     chat.setModels(models, defaultModel);
     authScreen.hidden = true;
@@ -342,18 +535,19 @@ async function bootstrap() {
     remote.start();
     followLearning();
     inboxPoll?.stop();
-    inboxPoll = startInboxBadge(inboxBadge, () => {});
-    openFromLocation();
+    inboxPoll = startInboxBadge(inboxBadge, count => { $('bell-btn').setAttribute('aria-label', count ? `Notifications, ${count} unread` : 'Notifications'); });
+    window.clearInterval(integrationsPoll);
+    pollIntegrations();
+    integrationsPoll = window.setInterval(pollIntegrations, 60000);
     folderBar.load();
     loadPresetOptions();
+    const artifactId = requestedArtifact();
+    if (artifactId) history.replaceState(null, '', `/artifact-app/${artifactId}${href('chats', 'artifacts', artifactId)}`);
+    router.refresh();
     await sidebar.load(true);
     if (!current()) return;
-    const artifactId = requestedArtifact();
     if (artifactId) {
-      artifactsOpen = true;
-      main.classList.add('artifacts-open');
-      artifacts.root.hidden = false;
-      await artifacts.openArtifact(artifactId);
+      if (artifacts.artifact?.id !== artifactId) await artifacts.openArtifact(artifactId);
       if (!current()) return;
       const draft = suspendedDraft;
       suspendedDraft = null;
@@ -375,32 +569,21 @@ async function bootstrap() {
 
 authToggle.addEventListener('click', () => {
   setAuthMode(authMode === 'signin' ? 'register' : 'signin');
-  if (authMode === 'register') authInvite.focus();
-  else authEmail.focus();
+  if (authMode === 'register') authInvite.focus(); else authEmail.focus();
 });
 
-authForm.addEventListener('submit', async (event) => {
+authForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (authBusy) return;
   const email = authEmail.value.trim();
   const password = authPassword.value;
   const invite = authInvite.value.trim();
   const name = authName.value.trim();
-  if (!email || !password) {
-    authError.textContent = 'Enter your email and password.';
-    return;
-  }
+  if (!email || !password) { authError.textContent = 'Enter your email and password.'; return; }
   if (authMode === 'register') {
-    if (!invite || !name) {
-      authError.textContent = 'Enter the invite code and your name.';
-      return;
-    }
-    if (password.length < 10) {
-      authError.textContent = 'The password needs at least 10 characters.';
-      return;
-    }
+    if (!invite || !name) { authError.textContent = 'Enter the invite code and your name.'; return; }
+    if (password.length < 10) { authError.textContent = 'The password needs at least 10 characters.'; return; }
   }
-
   authBusy = true;
   authSubmit.disabled = true;
   authSubmit.textContent = authMode === 'register' ? 'Creating…' : 'Signing in…';
@@ -426,176 +609,23 @@ authForm.addEventListener('submit', async (event) => {
   }
 });
 
-artifactsButton.addEventListener('click', showArtifacts);
+// ---------- keyboard ----------
 
-newChatButton.addEventListener('click', () => {
-  if (!showChat()) return;
-  closeDrawer();
-  chat.newChat();
-});
-
-document.getElementById('meetings-btn').addEventListener('click', () => {
-  closeDrawer();
-  openMeetings({ models: chat.models, defaultModel: chat.defaultModel, onOpenArtifact: async (id) => {
-    if (artifacts.artifact?.id !== id && !artifacts.canReplace()) return false;
-    closeDrawer(); artifactsOpen = true; main.classList.add('artifacts-open'); artifacts.root.hidden = false;
-    await artifacts.openArtifact(id, { force: true });
-    return artifacts.artifact?.id === id;
-  } });
-});
-
-function openSettingsModal() {
-  closeDrawer();
-  openSettings({
-    user,
-    onMcp: () => openMcp({ user, onAttach: file => { showChat(); chat.attachments.addStoredFile(file); } }),
-    onGoogle: !authGoogle.hidden,
-    onLibrary: () => openLibrary({ onChanged: () => { slash.refresh(); loadPresetOptions(); } }),
-    onAdmin: () => openAdmin({ currentUser: user }),
-    onSignOut: () => showAuth(),
-    onDeleted: () => showAuth(),
-    onUserChanged: (updated) => { user = updated; },
-    onLearned: (card) => chat.addLearned(card),
-  });
-}
-
-function openConversationById(id) {
-  if (!showChat()) return;
-  closeDrawer();
-  chat.openConversation(id);
-}
-
-// Deep link: /#c=<conversation id> (used by notifications and the inbox).
-function openFromLocation() {
-  const m = /[#&]c=([0-9a-f-]{36})/i.exec(window.location.hash || '');
-  if (m) {
-    history.replaceState(null, '', window.location.pathname + window.location.search);
-    openConversationById(m[1]);
-  }
-}
-window.addEventListener('hashchange', () => { if (user) openFromLocation(); });
-
-inboxButton.addEventListener('click', () => {
-  closeDrawer();
-  openInbox({
-    onOpenConversation: openConversationById,
-    onUnreadChanged: () => inboxPoll?.refresh(),
-  });
-});
-jobsButton.addEventListener('click', () => {
-  closeDrawer();
-  openJobs({ user, onOpenConversation: openConversationById });
-});
-document.getElementById('ship-btn').addEventListener('click', () => { closeDrawer(); panels.open('changes'); });
-document.getElementById('captures-btn').addEventListener('click', () => { closeDrawer(); panels.open('notes'); });
-document.getElementById('mcp-btn').addEventListener('click', () => { closeDrawer(); openMcp({ user, onAttach: file => { showChat(); chat.attachments.addStoredFile(file); } }); });
-document.getElementById('activity-btn').addEventListener('click', () => {
-  closeDrawer();
-  openActivity({
-    onOpenConversation: openConversationById,
-    onOpenMeetings: () => openMeetings({ models: chat.models, defaultModel: chat.defaultModel }),
-    onOpenCaptures: () => openCaptures(),
-  });
-});
-
-settingsButton.addEventListener('click', openSettingsModal);
-document.getElementById('knowledge-btn').addEventListener('click', () => {
-  closeDrawer();
-  openKnowledge({ user });
-});
-settingsTopButton.addEventListener('click', openSettingsModal);
-
-const compactView = window.matchMedia('(max-width: 800px)');
-const sidebarEl = document.getElementById('sidebar');
-const railEl = document.getElementById('app-rail');
-const mainEl = document.querySelector('.main');
-
-function syncDrawer() {
-  const compact = compactView.matches;
-  const open = compact && shell.classList.contains('sidebar-open');
-  sidebarEl.inert = compact && !open;
-  railEl.inert = compact && !open;
-  mainEl.inert = open;
-  if (compact && !open) sidebarEl.setAttribute('aria-hidden', 'true');
-  else sidebarEl.removeAttribute('aria-hidden');
-  menuButton.setAttribute('aria-expanded', String(open));
-  menuButton.setAttribute('aria-label', open ? 'Close sidebar' : 'Open sidebar');
-  if (open) {
-    sidebarEl.setAttribute('role', 'dialog');
-    sidebarEl.setAttribute('aria-modal', 'true');
-    sidebarEl.setAttribute('aria-owns', 'app-rail');
-  } else {
-    sidebarEl.removeAttribute('role');
-    sidebarEl.removeAttribute('aria-modal');
-    sidebarEl.removeAttribute('aria-owns');
-  }
-}
-
-function openDrawer() {
-  if (!compactView.matches) return;
-  shell.classList.add('sidebar-open');
-  syncDrawer();
-  searchInput.focus();
-}
-
-function closeDrawer(restoreFocus = true) {
-  const wasOpen = shell.classList.contains('sidebar-open');
-  shell.classList.remove('sidebar-open');
-  syncDrawer();
-  if (wasOpen && restoreFocus && compactView.matches) menuButton.focus();
-}
-
-menuButton.addEventListener('click', () => {
-  if (shell.classList.contains('sidebar-open')) closeDrawer();
-  else openDrawer();
-});
-drawerScrim.addEventListener('click', () => closeDrawer());
-document.getElementById('close-drawer').addEventListener('click', () => closeDrawer());
-compactView.addEventListener('change', () => {
-  if (!compactView.matches) shell.classList.remove('sidebar-open');
-  syncDrawer();
-});
-syncDrawer();
-
-document.addEventListener('keydown', (event) => {
-  if (!document.getElementById('modal-root').hidden) return;
+document.addEventListener('keydown', event => {
+  if (!$('modal-root').hidden || shell.hidden) return;
   const mod = event.metaKey || event.ctrlKey;
   if (mod && event.key.toLowerCase() === 'k') {
     event.preventDefault();
-    if (shell.hidden) return;
-    if (compactView.matches) openDrawer();
+    if (currentRoute.dest !== 'chats' || currentPage || window.matchMedia('(max-width: 799px)').matches) router.go('#/chats');
     searchInput.focus();
     searchInput.select();
     return;
   }
-  if (mod && event.shiftKey && event.key.toLowerCase() === 'o') {
-    event.preventDefault();
-    if (shell.hidden || !showChat()) return;
-    closeDrawer();
-    chat.newChat();
-    return;
-  }
-  if (event.key === 'Tab' && compactView.matches && shell.classList.contains('sidebar-open') && document.getElementById('modal-root').hidden) {
-    const items = [railEl,sidebarEl].flatMap(region=>[...region.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])')])
-      .filter((el) => !el.closest('[inert]') && el.offsetParent !== null);
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (!sidebarEl.contains(document.activeElement) && !railEl.contains(document.activeElement)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first)?.focus();
-    } else if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  }
-  if (event.key === 'Escape') {
-    closeDrawer();
-    sidebar.closeMenu();
-  }
+  if (mod && event.shiftKey && event.key.toLowerCase() === 'o') { event.preventDefault(); startNewChat(); return; }
+  if (event.key === 'Escape') sidebar.closeMenu();
 });
+
+window.addEventListener('harness-pane-layout', () => { if (user) followLearning(); });
 
 async function start() {
   try {
@@ -611,85 +641,8 @@ async function start() {
     authError.textContent = error.message || 'Google sign-in failed.';
     return;
   }
-  if (getToken()) bootstrap();
+  if (getToken()) { authScreen.hidden = true; bootstrap(); } // no sign-in flash while the session loads
   else showAuth();
 }
 
 start();
-
-document.getElementById('projects-btn').addEventListener('click', () => { closeDrawer(); openProjects({ onOpenConversation: openConversationById, onOpenArtifact: openArtifactById, defaultModel: chat.defaultModel }); });
-
-function openTools() {
-  closeDrawer();
-  const entries = [
-    ['Create', 'artifacts-btn', 'Documents & boards', 'Write, sketch, or work with a spreadsheet'],
-    ['Organize', 'knowledge-btn', 'Reference documents', 'Give your chats useful sources'],
-    ['Automate', 'jobs-btn', 'Scheduled tasks', 'Run useful work on a schedule'],
-    ['Automate', 'activity-btn', 'Activity', 'See what Burrow has been doing'],
-    ['Connect', 'mcp-btn', 'Integrations', 'Connect apps, browse skills and manage requests'],
-  ];
-  const search = h('input', {type:'search', placeholder:'Find a tool…', 'aria-label':'Search tools'});
-  const list = h('div', {class:'tool-directory'});
-  const modal = openModal({title:'Tools & integrations', content:h('div',{},search,list),wide:true});
-  function render() {
-    const matches=entries.filter(e=>e.join(' ').toLowerCase().includes(search.value.toLowerCase()));
-    list.replaceChildren();
-    for(const category of [...new Set(matches.map(e=>e[0]))]) {
-      list.append(h('section', {}, h('h3',{text:category}), ...matches.filter(e=>e[0]===category).map(([,id,title,description])=>h('button',{class:'tool-directory-item',type:'button',onclick:()=>{modal.close();document.getElementById(id).click();}}, h('strong',{text:title}),h('span',{text:description})))));
-    }
-    if(!matches.length) list.append(h('p',{text:'No tools match your search.'}));
-  }
-  search.addEventListener('input',render);render();search.focus();
-}
-document.getElementById('tools-btn').addEventListener('click',openTools);
-
-for (const [rail,target] of [['inbox','inbox-btn'],['projects','projects-btn'],['tools','tools-btn'],['settings','settings-btn']]) document.getElementById('rail-'+rail).addEventListener('click',()=>document.getElementById(target).click());
-document.getElementById('rail-chats').addEventListener('click',()=>{if(!showChat())return;closeDrawer();if(!compactView.matches)searchInput.focus();});
-document.getElementById('sidebar-account').addEventListener('click',openSettingsModal);
-document.getElementById('rail-home').addEventListener('click',()=>document.getElementById('rail-chats').click());
-sidebar.callbacks.onProjects=projects=>{
-  const selected=projectSelect.value;
-  projectSelect.replaceChildren(h('option',{value:'',text:'Personal chat'}),...projects.map(p=>h('option',{value:p.id,text:p.name})));
-  if(projects.some(p=>p.id===selected))projectSelect.value=selected;
-};
-sidebar.callbacks.onNewProjectChat=id=>{if(!showChat())return;closeDrawer();chat.newChat();projectSelect.value=id;chat.inputEl.focus();};
-document.getElementById('create-menu').addEventListener('click',()=>{
-  const modal=openModal({title:'Create',content:h('div',{class:'create-options'},
-    h('button',{class:'btn',text:'New chat',onclick:()=>{modal.close();projectSelect.value='';newChatButton.click();}}),
-    h('button',{class:'btn',text:'New project',onclick:()=>{modal.close();closeDrawer();openProjects({onOpenConversation:openConversationById,onOpenArtifact:openArtifactById,defaultModel:chat.defaultModel,createNew:true});}}))});
-});
-const railFeatures=[['artifacts','Artifacts','M4 4h12v16H4zM8 8h4M8 12h4M19 7v13'],['knowledge','Knowledge','M3 5h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 7v15'],['jobs','Scheduled tasks','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'],['activity','Activity','M3 12h4l3-7 4 14 3-7h4'],['mcp','Integrations','M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'],];
-for(const [id,title,path] of railFeatures){
-  const button=h('button',{class:'rail-button',type:'button','aria-label':title,title,onclick:()=>document.getElementById(id+'-btn').click()});
-  button.innerHTML=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
-  document.getElementById('rail-settings').before(button);
-}
-document.getElementById('rail-tools').hidden=true;
-sidebar.callbacks.onOpenProject=id=>openProjects({onOpenConversation:openConversationById,onOpenArtifact:openArtifactById,defaultModel:chat.defaultModel,initialId:id});
-
-window.addEventListener("harness-pane-layout",()=>{if(user)followLearning();});
-
-// Navigation waits for the current page's unsaved-change guard before switching.
-let replayNavigation=false;
-document.addEventListener('click',async event=>{
-  if(replayNavigation)return;
-  const target=event.target.closest('#app-rail button, #conversation-list .conv-open, #new-chat, #create-menu');
-  if(!target || !document.querySelector('.workspace-page'))return;
-  event.preventDefault();event.stopImmediatePropagation();
-  if(await closeWorkspacePage()) { replayNavigation=true;try{target.click();}finally{replayNavigation=false;} }
-},true);
-
-const memoryButton=h('button',{class:'rail-button',type:'button','aria-label':'Memory & skills',title:'Memory & skills',onclick:()=>{closeDrawer();openLearning({page:true});}});
-memoryButton.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5c-4-6-10 0-7 4-5 4 0 10 4 8 0 5 6 5 6 0 5 2 9-4 4-8 3-4-3-10-7-4ZM12 5v14M5 9l4 2m10-2-4 2"/></svg>';
-document.getElementById('rail-settings').before(memoryButton);
-
-const updateRailSelection=()=>{
-  const title=document.querySelector('.workspace-page')?.getAttribute('aria-label');
-  const aliases={'Scheduled jobs':'Scheduled tasks','Plan':'Plans','Captures':'Quick notes','Connectors':'Integrations'};
-  const selected=aliases[title]||title||(artifactsOpen?'Artifacts':'Chats');
-  for(const button of document.querySelectorAll('#app-rail button')) {
-    if(button.getAttribute('aria-label')===selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
-  }
-};
-new MutationObserver(updateRailSelection).observe(shell,{childList:true,subtree:true});
-updateRailSelection();

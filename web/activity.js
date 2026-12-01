@@ -3,7 +3,7 @@
 // plus a measured month-over-month recap. Read-only.
 
 import { request } from './api.js';
-import { h, toast, openModal } from './ui.js';
+import { h, toast, mountView } from './ui.js';
 
 const SOURCES = ['chat', 'remote', 'schedule', 'subagent', 'mcp', 'capture', 'meeting'];
 const STATUSES = ['running', 'waiting-approval', 'queued', 'completed', 'failed', 'canceled', 'unknown'];
@@ -65,12 +65,12 @@ function statusBadge(status, sourceStatus) {
   return h('span', { class: 'small', style: `color: ${color}; white-space: nowrap; font-variant-numeric: tabular-nums;` }, `${marker} ${text}`);
 }
 
-export function openActivity({ onOpenConversation, onOpenMeetings, onOpenCaptures } = {}) {
+export function openActivity({ container, onOpenConversation, onOpenMeetings, onOpenCaptures } = {}) {
   let controller = new AbortController();
-  const modal = openModal({ page: true, title: 'Activity', wide: true, onClose: () => controller.abort() });
+  const modal = mountView({ container, page: true, title: 'Activity', wide: true, onClose: () => controller.abort() });
   const body = modal.body;
 
-  const tabActivity = h('button', { class: 'tab active', type: 'button', role: 'tab', text: 'Activity' });
+  const tabActivity = h('button', { class: 'tab active', type: 'button', role: 'tab', text: 'Everything' });
   const tabRecap = h('button', { class: 'tab', type: 'button', role: 'tab', text: 'Monthly recap' });
   const tabBar = h('div', { class: 'tab-bar', role: 'tablist' }, tabActivity, tabRecap);
   const panel = h('div', { class: 'tab-panel' });

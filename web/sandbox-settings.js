@@ -524,3 +524,28 @@ function toolsLine(tools) {
   const more = tools.length > 8 ? ', …' : '';
   return `${tools.length} tools: ${names.join(', ')}${more}`;
 }
+
+// Pieces the Integrations destination shows on their own pages.
+export { sandboxSection, egressSection, secretsSection, mcpSection };
+
+/** The connector catalog as a grid of cards (Integrations → Browse). */
+export function catalogGrid(container, { onAdded } = {}) {
+  container.replaceChildren(loading());
+  const load = async () => {
+    try {
+      const [result, catalog] = await Promise.all([request('/v1/mcp/servers'), request('/v1/mcp/catalog').catch(() => ({ data: [] }))]);
+      const servers = Array.isArray(result?.servers) ? result.servers : [];
+      const names = new Set(servers.map((s) => s.name));
+      const entries = catalog?.data || [];
+      const signin = !!result?.signin_available;
+      if (!entries.length) { container.replaceChildren(h('p', { class: 'muted', text: 'This server has no integration catalog yet. Add a connector by address under Connected.' })); return; }
+      container.replaceChildren(h('div', { class: 'catalog-grid' }, ...entries.map((entry) => {
+        const card = catalogRow(entry, signin, async () => { await load(); onAdded?.(); });
+        card.className = 'catalog-card';
+        if (names.has(entry.id)) card.querySelector('button').replaceWith(h('span', { class: 'status-chip tone-ok', text: 'Added' }));
+        return card;
+      })));
+    } catch (error) { container.replaceChildren(errorLine(error)); }
+  };
+  load();
+}

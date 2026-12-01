@@ -202,7 +202,7 @@ pub async fn run_file(c: &Client, cmd: File, json_out: bool) -> anyhow::Result<(
             if json_out {
                 print_json(&v);
             } else {
-                println!("deleted file {id}");
+                crate::output::done(format!("deleted file {id}"));
             }
         }
     }
@@ -231,7 +231,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
                 println!("name: {}", s(&k["name"]));
                 println!("owner: {}", s(&k["owner_name"]));
                 println!("description: {}", s(&k["description"]));
-                println!("shared_with_me: {}", s(&k["shared_with_me"]));
+                crate::output::done(format!("shared_with_me: {}", s(&k["shared_with_me"])));
                 println!("files:");
                 for f in v["files"].as_array().cloned().unwrap_or_default() {
                     println!("  {}\t{}\t{}\t{}", s(&f["id"]), s(&f["name"]), s(&f["kind"]), s(&f["status"]));
@@ -253,7 +253,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
             if json_out {
                 print_json(&v);
             } else {
-                println!("created knowledge base {} {}", s(&v["id"]), s(&v["name"]));
+                crate::output::done(format!("created knowledge base {} {}", s(&v["id"]), s(&v["name"])));
             }
         }
         Knowledge::Update { id, name, description } => {
@@ -272,7 +272,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
             if json_out {
                 print_json(&v);
             } else {
-                println!("updated knowledge base {} {}", s(&v["id"]), s(&v["name"]));
+                crate::output::done(format!("updated knowledge base {} {}", s(&v["id"]), s(&v["name"])));
             }
         }
         Knowledge::Delete { id, delete_files, yes } => {
@@ -289,7 +289,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
             if json_out {
                 print_json(&v);
             } else {
-                println!("deleted knowledge base {id}");
+                crate::output::done(format!("deleted knowledge base {id}"));
             }
         }
         Knowledge::AddFile { id, file } => {
@@ -306,7 +306,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
             if json_out {
                 print_json(&v);
             } else {
-                println!("removed file {file} from knowledge base {id}");
+                crate::output::done(format!("removed file {file} from knowledge base {id}"));
             }
         }
         Knowledge::Share { id, email } => {
@@ -318,7 +318,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
             if json_out {
                 print_json(&v);
             } else {
-                println!("shared knowledge base {id} with {} (read-only)", s(&v["email"]));
+                crate::output::done(format!("shared knowledge base {id} with {} (read-only)", s(&v["email"])));
             }
         }
         Knowledge::Unshare { id, user, yes } => {
@@ -327,7 +327,7 @@ pub async fn run_knowledge(c: &Client, cmd: Knowledge, json_out: bool) -> anyhow
             if json_out {
                 print_json(&v);
             } else {
-                println!("removed {user} from knowledge base {id}");
+                crate::output::done(format!("removed {user} from knowledge base {id}"));
             }
         }
         Knowledge::Leave { id } => {
@@ -404,7 +404,7 @@ fn s(v: &Value) -> String {
 }
 
 fn print_json(v: &Value) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()));
+    crate::output::print_json(v);
 }
 
 fn print_file(f: &Value) {
@@ -542,6 +542,11 @@ async fn upload(c: &Client, path: &Path, name: Option<String>, mime: Option<Stri
     }
     let (content_type, body) = multipart_body(knowledge, &name, &mime, &data);
     c.post_raw("/v1/files", content_type, body).await.map_err(|e| disabled(e, false))
+}
+
+/// Upload one file for `burrow chat --attach` with the default size limit.
+pub(crate) async fn upload_for_chat(c: &Client, path: &Path) -> anyhow::Result<Value> {
+    upload(c, path, None, None, None, DEFAULT_MAX_BYTES).await
 }
 
 /// Download to the explicitly selected path only: create a new file (never

@@ -153,7 +153,7 @@ export function startLearningEvents(onCard) {
 
 // ---------- the Memory & skills screen ----------
 
-export function openLearning({ onChanged, page = false } = {}) {
+export function openLearning({ onChanged, page = false, container = null, section = 'learned' } = {}) {
   const tabs = [
     ['learned', 'Learned'],
     ['memory', 'Memory'],
@@ -162,14 +162,16 @@ export function openLearning({ onChanged, page = false } = {}) {
     ['options', 'Options'],
   ];
   const tabBar = h('div', { class: 'tab-bar', role: 'tablist', 'aria-label': 'Memory and skills sections' });
-  const panel = h('div', { class: 'tab-panel', role: 'tabpanel', id: 'learning-panel' });
-  const content = h('div', { class: 'learning' }, tabBar, panel);
-  const modal = openModal({ page, title: 'Memory & skills', content });
-  modal.dialog.classList.add('modal-wide');
+  // With a container (the Memory destination) one section renders without tabs.
+  const panel = container || h('div', { class: 'tab-panel', role: 'tabpanel', id: 'learning-panel' });
+  // A routed container stays where it is; only the dialog wraps the panel.
+  const content = container ? null : h('div', { class: 'learning' }, tabBar, panel);
+  const modal = container ? { close() {}, body: container, dialog: container } : openModal({ page, title: 'Memory & skills', content });
+  if (!container) modal.dialog.classList.add('modal-wide');
 
-  let current = 'learned';
+  let current = section;
   const buttons = new Map();
-  for (const [key, label] of tabs) {
+  for (const [key, label] of container ? [] : tabs) {
     const b = h('button', {
       class: 'tab', type: 'button', role: 'tab', text: label, id: `learning-tab-${key}`,
       'aria-controls': 'learning-panel', tabindex: key === current ? '0' : '-1', onclick: () => show(key),
@@ -200,31 +202,39 @@ export function openLearning({ onChanged, page = false } = {}) {
       b.setAttribute('aria-selected', k === key ? 'true' : 'false');
       b.setAttribute('tabindex', k === key ? '0' : '-1');
     }
-    panel.setAttribute('aria-labelledby', `learning-tab-${key}`);
+    if (!container) panel.setAttribute('aria-labelledby', `learning-tab-${key}`);
     panel.replaceChildren(h('p', { class: 'muted small', role: 'status', text: 'Loading…' }));
-    const loaders = { learned: loadLearned, memory: loadMemory, skills: loadSkills, library: loadLibrary, options: loadOptions };
+    const loaders = { learned: loadLearned, review: () => loadLearned('review'), recent: () => loadLearned('recent'), memory: loadMemory, skills: loadSkills, library: loadLibrary, options: loadOptions };
     loaders[key]().catch((error) => {
       panel.replaceChildren(h('p', { class: 'form-error', role: 'alert', text: error.message || "Can't reach the server" }));
     });
   }
 
-  async function loadLearned() {
+  async function loadLearned(only = '') {
     const [pending, recent] = await Promise.all([
       request('/v1/learning/cards', { query: { status: 'pending', limit: 100 } }),
       request('/v1/learning/cards', { query: { limit: 60 } }),
     ]);
     const p = pending?.data || [];
     const rest = (recent?.data || []).filter((c) => c.status !== 'pending');
-    buttons.get('learned').textContent = p.length ? `Learned (${p.length})` : 'Learned';
+    const learnedTab = buttons.get('learned');
+    if (learnedTab) learnedTab.textContent = p.length ? `Learned (${p.length})` : 'Learned';
     const out = [];
-    out.push(h('p', { class: 'muted small', text: 'What Burrow saved or proposed from your chats. Anything learned from web pages or other outside content waits here for your approval.' }));
-    if (p.length) {
+    if (only === 'review') {
+      out.push(h('p', { class: 'muted small', text: 'Anything learned from web pages or other outside content waits here until you approve it.' }));
+      if (!p.length) out.push(h('div', { class: 'empty-block' }, h('h3', { text: 'Nothing to review' }), h('p', { text: 'When Burrow wants to remember something it found outside your chats, it asks here first.' })));
+      for (const c of p) out.push(cardNode(c, changed));
+      panel.replaceChildren(...out);
+      return;
+    }
+    out.push(h('p', { class: 'muted small', text: 'What Burrow saved or proposed from your chats, with undo.' }));
+    if (p.length && only !== 'recent') {
       out.push(h('h3', { class: 'sub', text: 'Waiting for approval' }));
       for (const c of p) out.push(cardNode(c, changed));
     }
-    out.push(h('h3', { class: 'sub', text: 'Recent' }));
+    if (only !== 'recent') out.push(h('h3', { class: 'sub', text: 'Recent' }));
     if (!rest.length) out.push(h('p', { class: 'muted small', text: 'Nothing learned yet.' }));
-    for (const c of rest) out.push(h('div', { class: 'card-row' }, cardNode(c, changed), h('div', { class: 'muted tiny', text: formatDate(c.created_at) })));
+    for (const c of rest) out.push(h('div', { class: 'learned-row' }, cardNode(c, changed), h('div', { class: 'muted tiny', text: formatDate(c.created_at) })));
     panel.replaceChildren(...out);
   }
 
@@ -482,7 +492,7 @@ export function openLearning({ onChanged, page = false } = {}) {
     );
   }
 
-  show('learned');
+  show(current);
   return modal;
 }
 

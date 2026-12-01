@@ -24,7 +24,7 @@ export function setArtifactApp(id) {
     link.href = `/artifact-app/${id}/manifest.webmanifest`;
   }
   // Replace the URL without unloading the editor or its unsaved in-memory draft.
-  history.replaceState(null, '', `/artifact-app/${id}`);
+  history.replaceState(null, '', `/artifact-app/${id}#/chats/artifacts/${id}`);
   if (isSecureContext && 'serviceWorker' in navigator && !registration) {
     registration = navigator.serviceWorker.register('/artifact-sw.js', { scope: '/artifact-app/', updateViaCache: 'none' }).catch(() => { registration = null; });
   }

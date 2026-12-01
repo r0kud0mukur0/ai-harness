@@ -1,6 +1,34 @@
 //! Styling is optional; redirected output and NO_COLOR always stay plain.
 
-use std::{fmt, io::IsTerminal};
+use std::{fmt, io::IsTerminal, sync::atomic::{AtomicU8, Ordering}};
+
+/// `--color`: 0 auto (terminals only, NO_COLOR respected), 1 always, 2 never.
+static MODE: AtomicU8 = AtomicU8::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum ColorWhen {
+    Auto,
+    Always,
+    Never,
+}
+
+pub fn set_color(when: ColorWhen) {
+    MODE.store(match when { ColorWhen::Auto => 0, ColorWhen::Always => 1, ColorWhen::Never => 2 }, Ordering::Relaxed);
+}
+
+/// Whether styling is on for this process.
+pub fn color_on() -> bool {
+    match MODE.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => color_enabled(
+            std::io::stdout().is_terminal(),
+            std::io::stderr().is_terminal(),
+            std::env::var_os("NO_COLOR").is_some(),
+            std::env::var("TERM").is_ok_and(|term| term == "dumb"),
+        ),
+    }
+}
 
 pub struct Style(&'static str);
 
@@ -18,12 +46,7 @@ fn color_enabled(stdout_tty: bool, stderr_tty: bool, no_color: bool, dumb_termin
 
 impl fmt::Display for Style {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if color_enabled(
-            std::io::stdout().is_terminal(),
-            std::io::stderr().is_terminal(),
-            std::env::var_os("NO_COLOR").is_some(),
-            std::env::var("TERM").is_ok_and(|term| term == "dumb"),
-        ) {
+        if color_on() {
             f.write_str(self.0)
         } else {
             Ok(())

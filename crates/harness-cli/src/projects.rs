@@ -25,40 +25,43 @@ pub enum Projects {
         #[arg(long)] private: bool,
     },
     /// Get a project
-    Get { id: Uuid },
+    Get { id: String },
     /// Rename a project
     Rename {
-        id: Uuid,
+        id: String,
         name: String,
-        #[arg(long)] revision: i64,
+        /// Expected revision (default: the current one)
+        #[arg(long)] revision: Option<i64>,
     },
     /// Archive a project
     Archive {
-        id: Uuid,
-        #[arg(long)] revision: i64,
+        id: String,
+        /// Expected revision (default: the current one)
+        #[arg(long)] revision: Option<i64>,
     },
     /// Restore a project
     Restore {
-        id: Uuid,
-        #[arg(long)] revision: i64,
+        id: String,
+        /// Expected revision (default: the current one)
+        #[arg(long)] revision: Option<i64>,
     },
     /// List project conversations
     Chats {
-        id: Uuid,
+        id: String,
         #[arg(long)] before: Option<String>,
         #[arg(long)] archived: bool,
         #[arg(long, default_value_t = 50)] limit: u16,
     },
     /// Create a conversation bound to a project
     NewChat {
-        id: Uuid,
+        id: String,
         #[arg(long)] model: Option<String>,
     },
     /// List project members and chat visibility
-    Members { id: Uuid },
+    Members { id: String },
     /// Share with an existing Burrow account (updates an existing grant)
     Share {
-        id: Uuid,
+        id: String,
         email: String,
         /// Share every current and future project chat
         #[arg(long, conflicts_with="chat", required_unless_present="chat")] all: bool,
@@ -66,18 +69,18 @@ pub enum Projects {
         #[arg(long, required_unless_present="all")] chat: Vec<Uuid>,
     },
     /// Remove a member's project access
-    Unshare { id: Uuid, member: Uuid },
+    Unshare { id: String, member: Uuid },
     /// Show the project map
-    Map { id: Uuid },
+    Map { id: String },
     /// Apply a map edit from a JSON file
     MapEdit {
-        id: Uuid,
+        id: String,
         #[arg(long)] revision: i64,
         #[arg(long)] file: PathBuf,
     },
     /// Show impact for a node
     Impact {
-        id: Uuid,
+        id: String,
         node: Uuid,
         #[arg(long, default_value_t = 100)] limit: u16,
     },
@@ -210,11 +213,39 @@ fn print_map(v: &Value) {
     }
 }
 
-pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
+fn project_ref(c: &mut Projects) -> Option<&mut String> {
+    match c {
+        Projects::Get { id }
+        | Projects::Rename { id, .. }
+        | Projects::Archive { id, .. }
+        | Projects::Restore { id, .. }
+        | Projects::Chats { id, .. }
+        | Projects::NewChat { id, .. }
+        | Projects::Members { id }
+        | Projects::Share { id, .. }
+        | Projects::Unshare { id, .. }
+        | Projects::Map { id }
+        | Projects::MapEdit { id, .. }
+        | Projects::Impact { id, .. } => Some(id),
+        Projects::List { .. } | Projects::Create { .. } => None,
+    }
+}
+
+async fn current_revision(client: &Client, id: &str, given: Option<i64>) -> Result<i64> {
+    match given {
+        Some(r) => check_revision(r),
+        None => Ok(client.get(&format!("/v1/projects/{id}")).await?["revision"].as_i64().unwrap_or(0)),
+    }
+}
+
+pub async fn run(client: &Client, mut command: Projects, json: bool) -> Result<()> {
+    if let Some(id) = project_ref(&mut command) {
+        *id = crate::resolve::project(client, id).await?.to_string();
+    }
     match command {
         Projects::Members { id } => {
             let v=client.get(&format!("/v1/projects/{id}/members")).await?;
-            if json {println!("{}",serde_json::to_string_pretty(&v)?);} else {
+            if json {println!("{}",serde_json::to_string(&v)?);} else {
                 if let Some(members)=v["data"].as_array() {
                     if members.is_empty(){println!("This project is private.");}
                     for m in members {println!("{}  {}  {}  {}",s(m,"user_id"),s(m,"name"),s(m,"email"),s(m,"visibility"));}
@@ -223,11 +254,11 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
         },
         Projects::Share { id,email,all,chat } => {
             let v=client.post(&format!("/v1/projects/{id}/members"),&json!({"email":email,"visibility":if all{"all"}else{"selected"},"conversation_ids":chat})).await?;
-            if json {println!("{}",serde_json::to_string_pretty(&v)?);} else {println!("Project shared. Members can collaborate in the shared chats; workspace execution stays with the owner.");}
+            if json {println!("{}",serde_json::to_string(&v)?);} else {println!("Project shared. Members can collaborate in the shared chats; workspace execution stays with the owner.");}
         },
         Projects::Unshare { id,member } => {
             let v=client.delete(&format!("/v1/projects/{id}/members/{member}"),None).await?;
-            if json {println!("{}",serde_json::to_string_pretty(&v)?);} else {println!("Project access removed.");}
+            if json {println!("{}",serde_json::to_string(&v)?);} else {crate::output::done("Project access removed.");}
         },
         Projects::List {
             archived,
@@ -244,7 +275,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
             }
             let v = client.get(&q("/v1/projects", &pairs)).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 match v.get("data").and_then(Value::as_array) {
                     Some(data) if !data.is_empty() => {
@@ -252,7 +283,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
                             println!("{}", project_line(p));
                         }
                     }
-                    _ => println!("No projects found."),
+                    _ => crate::output::done("No projects found."),
                 }
                 if let Some(nb) = v.get("next_before").and_then(Value::as_str) {
                     println!("next_before={}", visible(nb));
@@ -272,7 +303,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
             };
             let v = client.post("/v1/projects", &body).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 println!("{}", project_line(&v));
             }
@@ -280,32 +311,32 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
         Projects::Get { id } => {
             let v = client.get(&format!("/v1/projects/{id}")).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 println!("{}", project_line(&v));
             }
         }
         Projects::Rename { id, name, revision } => {
-            let rev = check_revision(revision)?;
+            let rev = current_revision(client, &id, revision).await?;
             let body = json!({"expected_revision": rev, "name": name});
             let v = client
                 .call(reqwest::Method::PATCH, &format!("/v1/projects/{id}"), Some(&body))
                 .await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 println!("{}", project_line(&v));
             }
         }
-        Projects::Archive { id, revision } | Projects::Restore { id, revision } => {
-            let rev = check_revision(revision)?;
+        Projects::Archive { ref id, revision } | Projects::Restore { ref id, revision } => {
+            let rev = current_revision(client, id, revision).await?;
             let archived = matches!(command, Projects::Archive { .. });
             let body = json!({"expected_revision": rev, "archived": archived});
             let v = client
                 .call(reqwest::Method::PATCH, &format!("/v1/projects/{id}"), Some(&body))
                 .await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 println!("{}", project_line(&v));
             }
@@ -328,7 +359,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
                 .get(&q(&format!("/v1/projects/{id}/conversations"), &pairs))
                 .await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 match v.get("data").and_then(Value::as_array) {
                     Some(data) if !data.is_empty() => {
@@ -336,7 +367,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
                             println!("{}  {}", s(c, "id"), s(c, "title"));
                         }
                     }
-                    _ => println!("No chats yet."),
+                    _ => crate::output::done("No chats yet."),
                 }
                 if let Some(nb) = v.get("next_before").and_then(Value::as_str) {
                     println!("next_before={}", visible(nb));
@@ -350,7 +381,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
             }
             let v = client.post("/v1/conversations", &body).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 println!("{}  {}", s(&v, "id"), s(&v, "title"));
             }
@@ -358,7 +389,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
         Projects::Map { id } => {
             let v = client.get(&format!("/v1/projects/{id}/map")).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 print_map(&v);
             }
@@ -379,7 +410,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
                 .call(reqwest::Method::PATCH, &format!("/v1/projects/{id}/map"), Some(&body))
                 .await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 print_map(&v);
             }
@@ -392,7 +423,7 @@ pub async fn run(client: &Client, command: Projects, json: bool) -> Result<()> {
             );
             let v = client.get(&path).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&v)?);
+                println!("{}", serde_json::to_string(&v)?);
             } else {
                 println!(
                     "revision={} truncated={} incomplete={} freshness={}",

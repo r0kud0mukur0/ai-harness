@@ -9,18 +9,31 @@ use crate::client::Client;
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Background tasks started by connectors.
     #[command(subcommand)] Task(Task),
+    /// Questions connectors are waiting for you to answer.
     #[command(subcommand)] Elicitation(Elicitation),
+    /// Skills a connector offers.
     #[command(subcommand)] Skill(Skill),
+    /// Files shared with connectors.
     #[command(subcommand)] File(File),
+    /// Connectors (MCP servers).
     #[command(subcommand)] Server(Server),
+    /// Tool actions waiting for your approval.
     #[command(subcommand)] Approval(Approval),
 }
 #[derive(Subcommand)]
 pub enum Task {
+    /// List connector tasks, newest first.
+    ///
     /// Cursor requires both fields returned by next_cursor.
     List { #[arg(long, default_value_t=50, value_parser=clap::value_parser!(u16).range(1..=100))] limit: u16, #[arg(long, requires="before_id")] before: Option<String>, #[arg(long, requires="before")] before_id: Option<Uuid> },
-    Get { id: Uuid }, Result { id: Uuid },
+    /// Show one task.
+    Get { id: Uuid },
+    /// Show the result of a finished task.
+    Result { id: Uuid },
+    /// Ask a running task to stop.
+    ///
     /// Request cancellation; cancel_requested is not terminal confirmation.
     Cancel { id: Uuid },
 }
@@ -30,9 +43,9 @@ impl Action { fn name(self) -> &'static str { match self { Self::Accept=>"accept
 #[derive(Args, Default)]
 pub struct Body {
     /// JSON object file; '-' reads bounded stdin. No shell evaluation.
-    #[arg(long, conflicts_with="body")] body_file: Option<PathBuf>,
+    #[arg(long, conflicts_with="body")] pub(crate) body_file: Option<PathBuf>,
     /// JSON object (prefer --body-file for private content).
-    #[arg(long)] body: Option<String>,
+    #[arg(long)] pub(crate) body: Option<String>,
 }
 impl Body {
     fn read(&self) -> anyhow::Result<Option<Value>> {
@@ -48,41 +61,72 @@ impl Body {
 }
 #[derive(Subcommand)]
 pub enum Elicitation {
-    List, Get { id: Uuid },
+    /// List questions waiting for an answer.
+    List,
+    /// Show one question.
+    Get { id: Uuid },
+    /// Answer a question from a script (accept, decline or cancel).
+    ///
     /// Fetch current schema, then send exactly one explicit action. Accept form content uses typed JSON.
     Answer { id: Uuid, #[arg(long,value_enum)] action: Action, #[command(flatten)] input: Body },
+    /// Answer a question step by step in the terminal.
+    ///
     /// Human terminal prompts only; EOF and :cancel never submit acceptance.
     Interact { id: Uuid },
 }
 #[derive(Subcommand)]
 pub enum Skill {
+    /// List the skills a connector offers.
     List { server: Uuid, #[arg(long)] cursor: Option<String> },
+    /// Read a connector skill's text.
+    ///
     /// Read verified text from the server; does not install or execute a skill.
     Read { server: Uuid, #[arg(long)] uri: String, #[arg(long)] resource: Option<String> },
 }
 #[derive(Subcommand)]
 pub enum File {
+    /// Upload a file to your Burrow storage.
+    ///
     /// Import opaque bytes into your Burrow storage; external transfer needs a separate approval.
     Upload { path: PathBuf },
-    List { #[arg(long)] kind: Option<String> }, Get { id: Uuid },
+    /// List your files.
+    List { #[arg(long)] kind: Option<String> },
+    /// Show one file.
+    Get { id: Uuid },
+    /// Save a file to a new path.
+    ///
     /// Save to an explicitly chosen path. Existing destinations are never overwritten.
     Download { id: Uuid, #[arg(long)] output: PathBuf },
+    /// Delete a file.
     Delete { id: Uuid },
 }
 #[derive(Subcommand)]
 pub enum Server {
+    /// List connectors.
     List,
     /// Configuration is shown only on request, subject to server owner/admin checks.
     Get { id: Uuid, #[arg(long)] configuration: bool },
+    /// Add a connector from JSON.
+    ///
     /// JSON: name, transport, url or command, optional headers/scope. Headers must use saved secret references.
     Create { #[command(flatten)] input: Body },
-    Enable { id: Uuid }, Disable { id: Uuid }, Refresh { id: Uuid }, Delete { id: Uuid },
+    /// Turn a connector on.
+    Enable { id: Uuid },
+    /// Turn a connector off.
+    Disable { id: Uuid },
+    /// Reload a connector.
+    Refresh { id: Uuid },
+    /// Remove a connector.
+    Delete { id: Uuid },
 }
 #[derive(ValueEnum,Clone,Copy)]
 pub enum Decision { Approve, Deny }
 #[derive(Subcommand)]
 pub enum Approval {
+    /// List tool actions waiting for approval.
     List,
+    /// Approve or deny one waiting action.
+    ///
     /// Answer one current approval once. File transfers never offer an always policy.
     Answer { id: Uuid, #[arg(long,value_enum)] decision: Decision },
 }
@@ -197,8 +241,8 @@ pub async fn run(c: &Client, command: Command, machine: bool) -> anyhow::Result<
             c.mcp_call(Method::POST,&format!("/v1/runs/{run}/approvals/{id}"),Some(&json!({"decision":match decision {Decision::Approve=>"approve",Decision::Deny=>"deny"}}))).await?
         },
     };
-    let output=if machine { serde_json::to_string(&result)? } else { serde_json::to_string_pretty(&result)? };
-    println!("{}",terminal_safe(&output)); Ok(())
+    if machine { println!("{}",terminal_safe(&serde_json::to_string(&result)?)); } else { crate::output::human(&result); }
+    Ok(())
 }
 
 #[cfg(test)] mod tests {

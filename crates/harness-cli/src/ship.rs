@@ -142,7 +142,7 @@ pub async fn run(client: &Client, command: Ship, json_output: bool) -> anyhow::R
                 summary(&v, true);
             } else if let Some(rows) = v.get("data").and_then(Value::as_array) {
                 if rows.is_empty() {
-                    println!("No workspaces. Start one with `burrow agent` in a repository.");
+                    crate::output::done("No workspaces. Start one with `burrow agent` in a repository.");
                 }
                 for row in rows {
                     let online = if row["online"] == json!(true) { "online" } else { "offline" };
@@ -293,7 +293,7 @@ mod tests {
         let id = Uuid::new_v4().to_string();
         assert!(matches!(
             parse(&["harness-cli", "ship", "delete", &id, "--yes"]).unwrap().cmd,
-            Some(crate::Cmd::Ship { command: Ship::Delete { yes: true, .. }, .. })
+            Some(crate::Cmd::Ship(Ship::Delete { yes: true, .. }))
         ));
         assert!(parse(&["harness-cli", "ship", "delete", &id]).is_ok(), "clap accepts it; require_yes refuses at runtime");
     }

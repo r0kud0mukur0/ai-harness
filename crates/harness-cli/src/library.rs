@@ -434,7 +434,7 @@ fn model_ok(m: &str) -> bool {
 }
 
 fn print_json(v: &Value) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()));
+    crate::output::print_json(v);
 }
 
 fn confirm(yes: bool, what: &str) -> anyhow::Result<()> {
@@ -469,7 +469,7 @@ async fn folder(c: &Client, cmd: Folder, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("created folder {} {}", s(&v["id"]), s(&v["name"]));
+                crate::output::done(format!("created folder {} {}", s(&v["id"]), s(&v["name"])));
             }
         }
         Folder::Update { id, name, parent, clear_parent, expanded } => {
@@ -492,7 +492,7 @@ async fn folder(c: &Client, cmd: Folder, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("updated folder {} {}", s(&v["id"]), s(&v["name"]));
+                crate::output::done(format!("updated folder {} {}", s(&v["id"]), s(&v["name"])));
             }
         }
         Folder::Delete { id, yes } => {
@@ -501,7 +501,7 @@ async fn folder(c: &Client, cmd: Folder, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("deleted folder {id}");
+                crate::output::done(format!("deleted folder {id}"));
             }
         }
         Folder::MoveConversation { conversation, folder, clear_folder } => {
@@ -639,7 +639,7 @@ async fn prompt(c: &Client, cmd: Prompt, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("created prompt {} {}", s(&v["id"]), s(&v["command"]));
+                crate::output::done(format!("created prompt {} {}", s(&v["id"]), s(&v["command"])));
             }
         }
         Prompt::Update { id, command, title, content, content_file, tags, clear_tags, note, body, file } => {
@@ -704,7 +704,7 @@ async fn prompt(c: &Client, cmd: Prompt, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("updated prompt {} {}", s(&v["id"]), s(&v["command"]));
+                crate::output::done(format!("updated prompt {} {}", s(&v["id"]), s(&v["command"])));
             }
         }
         Prompt::Delete { id, yes } => {
@@ -713,7 +713,7 @@ async fn prompt(c: &Client, cmd: Prompt, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("deleted prompt {id}");
+                crate::output::done(format!("deleted prompt {id}"));
             }
         }
         Prompt::Versions { id } => {
@@ -809,7 +809,7 @@ async fn preset(c: &Client, cmd: Preset, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("created preset {} {}", s(&v["id"]), s(&v["name"]));
+                crate::output::done(format!("created preset {} {}", s(&v["id"]), s(&v["name"])));
             }
         }
         Preset::Update { id, name, description, base_model, system_prompt, system_prompt_file, params, body, file } => {
@@ -859,7 +859,7 @@ async fn preset(c: &Client, cmd: Preset, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("updated preset {} {}", s(&v["id"]), s(&v["name"]));
+                crate::output::done(format!("updated preset {} {}", s(&v["id"]), s(&v["name"])));
             }
         }
         Preset::Delete { id, yes } => {
@@ -868,7 +868,7 @@ async fn preset(c: &Client, cmd: Preset, json_out: bool) -> anyhow::Result<()> {
             if json_out {
                 print_json(&v);
             } else {
-                println!("deleted preset {id}");
+                crate::output::done(format!("deleted preset {id}"));
             }
         }
     }

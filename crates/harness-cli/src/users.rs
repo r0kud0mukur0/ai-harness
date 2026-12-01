@@ -47,6 +47,7 @@ pub enum UserCmd {
     /// Enable a disabled user
     Enable { email: String },
     /// Delete a user, their chats and sandbox
+    #[command(name = "delete", alias = "rm")]
     Rm {
         email: String,
         /// Do not ask for confirmation
@@ -55,12 +56,12 @@ pub enum UserCmd {
     },
 }
 
-async fn find(c: &Client, email: &str) -> anyhow::Result<Value> {
+pub(crate) async fn find(c: &Client, email: &str) -> anyhow::Result<Value> {
     let want = email.trim().to_lowercase();
     let list = c.get(&format!("/v1/admin/users?q={}", crate::urlencode(&want))).await?;
     match list["data"].as_array().and_then(|a| a.iter().find(|u| u["email"] == json!(want))) {
         Some(u) => Ok(u.clone()),
-        None => bail!("no user with email {want}"),
+        None => Err(crate::output::not_found(format!("no user with email {want}"))),
     }
 }
 
@@ -110,7 +111,7 @@ pub async fn run(c: &Client, cmd: UserCmd) -> anyhow::Result<()> {
                     &json!({ "email": email, "name": name, "role": role, "password": password, "must_change_password": !no_force_change }),
                 )
                 .await?;
-            eprintln!("created {} ({})", crate::s(&r["user"]["email"]), crate::s(&r["user"]["role"]));
+            crate::output::done(format!("created {} ({})", crate::s(&r["user"]["email"]), crate::s(&r["user"]["role"])));
             shown_once(&r["password"]);
             Ok(())
         }
@@ -143,7 +144,7 @@ pub async fn run(c: &Client, cmd: UserCmd) -> anyhow::Result<()> {
                 }
             }
             c.delete(&format!("/v1/admin/users/{}", crate::s(&u["id"])), None).await?;
-            println!("deleted {}", crate::s(&u["email"]));
+            crate::output::done(format!("deleted {}", crate::s(&u["email"])));
             Ok(())
         }
     }

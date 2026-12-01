@@ -72,95 +72,174 @@ impl ItemFields {
 
 #[derive(Subcommand)]
 pub enum Profile {
+    /// Show your profile (mission, values, situation).
     Get,
+    /// Replace your whole profile from JSON.
+    ///
     /// Replace every profile field. JSON: mission, values, current_situation, desired_state, constraints, include_in_chat. Omitted text becomes empty; omitted opt-in becomes false.
     Set { #[command(flatten)] input: Body, #[arg(long)] yes: bool },
 }
 #[derive(Subcommand)]
 pub enum Plan {
+    /// Your mission, values and situation, used when planning.
     #[command(subcommand)] Profile(Profile),
+    /// List your goals, or one project's goals.
+    ///
     /// List personal goals, or goals in one project, including archived items.
     List { #[arg(long)] project: Option<uuid::Uuid> },
+    /// Add a goal or plan item.
     Create { #[command(flatten)] fields: ItemFields },
+    /// Change a goal or plan item.
     Update { id: String, #[command(flatten)] fields: ItemFields },
+    /// Archive a goal (kept, hidden from the plan).
     Archive { id: String },
+    /// Delete a goal with its sub-items and criteria.
+    ///
     /// Delete item, its descendants and criteria. Prefer archive for retention.
     Delete { id: String, #[arg(long)] yes: bool },
+    /// Print your whole plan as JSON.
     Export,
+    /// Import a plan from JSON as new items.
+    ///
     /// Atomic import creates fresh items, resets item opt-ins/evidence, preserves existing profile opt-in.
     Import { #[command(flatten)] input: Body, #[arg(long)] yes: bool },
 }
 #[derive(Subcommand)]
 pub enum Criteria {
+    /// List the criteria of a goal or chat.
     List { #[arg(long, required_unless_present="conversation", conflicts_with="conversation")] item: Option<String>, #[arg(long)] conversation: Option<String> },
+    /// Add a criterion from JSON.
+    ///
     /// JSON body: text, kind (criterion|constraint), optional conversation_id.
     Create { item: String, #[command(flatten)] input: Body },
+    /// Change a criterion from JSON.
+    ///
     /// JSON body: text?, kind?, conversation_id?; null unlinks the conversation.
     Update { id: String, #[command(flatten)] input: Body },
+    /// Record whether a criterion passed, with evidence.
+    ///
     /// Explicit review: JSON status(pass|fail), evidence, observed_at(ISO UTC), source_kind and exact message_id/run_id when required.
     Review { id: String, #[command(flatten)] input: Body },
+    /// Clear the review result of a criterion.
     Reset { id: String, #[arg(long)] yes: bool },
+    /// Delete a criterion.
     Delete { id: String, #[arg(long)] yes: bool },
 }
 #[derive(Subcommand)]
 pub enum Capture {
+    /// List your quick notes.
     List { #[arg(long)] state: Option<String>, #[arg(long, default_value_t=50, value_parser=clap::value_parser!(u16).range(1..=100))] limit: u16 },
+    /// Save a quick note (text or a link).
+    ///
     /// Store stripped public text or URL reference (URL is not fetched). JSON also accepts source/source_timestamp/valid_from/valid_until.
     Add { #[command(flatten)] input: Body, #[arg(long)] text: Option<String>, #[arg(long)] url: Option<String> },
+    /// Show one quick note.
     Get { id: String },
+    /// Try processing a failed note again.
+    ///
     /// Retry a failed capture only. Quarantined content cannot be released or routed.
     Retry { id: String },
+    /// File a note into a goal or into memory.
+    ///
     /// Route a ready capture once. Memory destination creates a pending approval card.
     Route { id: String, #[arg(long, conflicts_with="memory", required_unless_present="memory")] item: Option<String>, #[arg(long)] memory: bool, #[arg(long, requires="memory", value_parser=["memory","user"], default_value="memory")] store: String, #[arg(long, requires="memory")] memory_text: Option<String> },
+    /// Delete a quick note.
     Delete { id: String, #[arg(long)] yes: bool },
 }
 #[derive(Subcommand)]
 pub enum Feedback {
+    /// List feedback you gave.
     List { #[arg(long)] message_id: Option<String> },
+    /// Rate or correct a reply.
+    ///
     /// Rating or correction on a completed assistant response; does not invoke a model.
     Add { message_id: String, #[arg(long, allow_negative_numbers=true, value_parser=clap::value_parser!(i8).range(-1..=1))] rating: Option<i8>, #[arg(long)] correction: Option<String> },
+    /// Turn feedback into a memory suggestion for you to approve.
+    ///
     /// Propose intended memory deterministically with --memory-text; otherwise --model-draft explicitly invokes the review model. Both need later card approval.
     Improve { id: String, #[arg(long, conflicts_with="model_draft", required_unless_present="model_draft")] memory_text: Option<String>, #[arg(long)] model_draft: bool, #[arg(long,default_value="memory",value_parser=["memory","user"])] store: String },
 }
 #[derive(Subcommand)]
 pub enum Memory {
+    /// List memories, optionally searching or filtering.
     List { #[arg(long)] query: Option<String>, #[arg(long,value_parser=["active","archived","removed"])] status: Option<String>, #[arg(long,value_parser=["memory","user"])] store: Option<String>, #[arg(long)] compact: bool },
+    /// Show one memory.
     Get { id: String },
+    /// Add a memory from JSON.
+    ///
     /// JSON: content, store, valid_from?, valid_until?. Validity start inclusive/end exclusive.
     Create { #[command(flatten)] input: Body },
+    /// Change a memory from JSON.
+    ///
     /// JSON: content?, store?, status?, valid_from?, valid_until?. null clears a validity bound.
     Update { id: String, #[command(flatten)] input: Body },
+    /// Set when a memory starts or stops being true.
     Validity { id: String, #[arg(long,conflicts_with="clear_from")] from: Option<String>, #[arg(long,conflicts_with="clear_until")] until: Option<String>, #[arg(long)] clear_from: bool, #[arg(long)] clear_until: bool },
+    /// Archive a memory (kept, not used in chats).
     Archive { id: String },
+    /// Bring back an archived or removed memory.
     Restore { id: String },
+    /// Remove a memory (can be undone with restore).
+    ///
     /// Remove (undoable); does not erase original source records.
     Remove { id: String, #[arg(long)] yes: bool },
+    /// Permanently forget a memory (cannot be undone).
+    ///
     /// Permanently forget this memory and learning copies; chats, feedback, capture sources and backups remain.
     Forget { id: String, #[arg(long)] yes: bool },
+    /// Print all memories as JSON.
     Export,
 }
 #[derive(Subcommand)]
-pub enum Card { List { #[arg(long)] status: Option<String> }, Approve { id: String }, Reject { id: String }, Undo { id: String } }
+pub enum Card {
+    /// List suggestions waiting for review.
+    List { #[arg(long)] status: Option<String> },
+    /// Accept a suggestion.
+    Approve { id: String },
+    /// Decline a suggestion.
+    Reject { id: String },
+    /// Undo an applied suggestion.
+    Undo { id: String },
+}
 #[derive(Subcommand)]
 pub enum Learning {
+    /// Suggestions waiting for review.
     #[command(subcommand)] Card(Card),
+    /// Show the learning options.
     Settings,
+    /// Change the learning options from JSON.
+    ///
     /// JSON: memory_enabled?, review_enabled?, auto_apply?.
     Configure { #[command(flatten)] input: Body },
 }
 #[derive(Subcommand)]
 pub enum Skill {
-    List { #[arg(long)] archived: bool }, Get { name: String },
+    /// List your skills.
+    List { #[arg(long)] archived: bool },
+    /// Show one skill.
+    Get { name: String },
+    /// Create a skill from JSON or a SKILL.md.
+    ///
     /// JSON: name, description?, category?, triggers?, body?; or skill_md.
     Create { #[command(flatten)] input: Body },
+    /// Read one of a skill's supporting files.
+    ///
     /// Read one declared supporting file, for example references/checks.md.
     File { name: String, path: String },
+    /// Change a skill (text, pinned, locked, state).
+    ///
     /// JSON: skill_md?, pinned?, locked?, state?.
     Update { name: String, #[command(flatten)] input: Body },
+    /// Delete a skill.
     Delete { name: String, #[arg(long)] yes: bool },
+    /// Change history of one skill, or of all skills.
+    #[command(alias = "history")]
     Ledger { name: Option<String> },
+    /// Show the before and after of one change.
+    ///
     /// Read before/after text for one ledger entry.
     Change { id: String },
+    /// Undo one change to a skill.
     Rollback { id: String, #[arg(long)] yes: bool },
 }
 
@@ -263,7 +342,6 @@ pub async fn run(c: &Client, command: Command, machine: bool) -> anyhow::Result<
         },
     };
     if machine { println!("{}",serde_json::to_string(&result)?); }
-    else if result.is_null() { eprintln!("Done."); }
-    else { println!("{}",serde_json::to_string_pretty(&result)?); }
+    else { crate::output::human(&result); }
     Ok(())
 }

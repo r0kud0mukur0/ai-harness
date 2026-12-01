@@ -487,7 +487,7 @@ pub(crate) fn summary(value: &Value, json_output: bool) {
     if json_output {
         println!("{value}");
     } else if value.is_null() {
-        println!("Done.");
+        crate::output::done("Done.");
     } else {
         plain(value, 0);
     }
@@ -499,8 +499,12 @@ pub(crate) fn list_summary(value: &Value, json_output: bool) {
         return;
     }
     if let Some(rows) = value.get("data").and_then(Value::as_array) {
+        if rows.iter().all(Value::is_object) && !rows.is_empty() && value.get("run_id").is_none() {
+            crate::output::human(value);
+            return;
+        }
         if rows.is_empty() {
-            println!("No items.");
+            crate::output::done("No items.");
         }
         for row in rows {
             let name = visible(row["name"].as_str().or(row["title"].as_str()).unwrap_or(""));

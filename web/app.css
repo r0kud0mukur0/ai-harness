@@ -155,8 +155,9 @@ p, .answer { text-wrap: pretty; }
   border-radius: 20px; box-shadow: var(--shadow-lg);
 }
 .brand-mark { display: block; width: 46px; height: 46px; border-radius: 12px; }
-.auth-card h1 { margin: 14px 0 2px; font-size: 1.5rem; line-height: 1.3; letter-spacing: -0.02em; }
-.auth-sub { margin: 0 0 22px; color: var(--text-soft); font-size: 0.875rem; }
+.auth-card > .brand-mark { margin: 0 auto; }
+.auth-card h1 { text-align: center; margin: 14px 0 2px; font-size: 1.5rem; line-height: 1.3; letter-spacing: -0.02em; }
+.auth-sub { text-align: center; margin: 0 0 22px; color: var(--text-soft); font-size: 0.875rem; }
 .auth-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
 .auth-actions .btn { min-width: 108px; }
 

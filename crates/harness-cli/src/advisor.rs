@@ -120,7 +120,7 @@ pub async fn run(c: &Client, command: Advisor, machine: bool) -> anyhow::Result<
             if machine {
                 println!("{}", serde_json::to_string(&r)?);
             } else {
-                println!("{}", serde_json::to_string_pretty(&r)?);
+                crate::output::human(&r);
             }
         }
         Advisor::Configure { input, enable, disable, model, clear_model, max_tokens, max_reviews_per_day } => {

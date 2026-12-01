@@ -1,7 +1,7 @@
 import { request, uploadFile } from './api.js';
-import { h, toast, openModal, confirmDialog, formatDate } from './ui.js';
+import { h, toast, openModal, confirmDialog, formatDate, mountView, emptyState } from './ui.js';
 
-export function openKnowledge({ user }) {
+export function openKnowledge({ user, container = null, initialId = '' }) {
   let view = 0;
   let pollTimer;
   let closed = false;
@@ -11,8 +11,8 @@ export function openKnowledge({ user }) {
     window.clearTimeout(pollTimer);
     pollTimer = undefined;
   };
-  const modal = openModal({
-    page: true, title: 'Knowledge',
+  const modal = mountView({
+    container, page: true, title: 'Knowledge',
     wide: true,
     onClose: () => {
       closed = true;
@@ -23,10 +23,13 @@ export function openKnowledge({ user }) {
   });
   const body = modal.body;
 
+  const address = (path) => { if (container && window.location.hash !== path) history.replaceState(null, '', path); };
+
   async function showList() {
     if (closed) return;
     const current = ++view;
     stopPolling();
+    address('#/chats/knowledge');
 
     const name = h('input', { type: 'text', required: true, maxlength: '200' });
     const description = h('input', { type: 'text', maxlength: '2000' });
@@ -60,10 +63,8 @@ export function openKnowledge({ user }) {
       const bases = Array.isArray(result?.data) ? result.data : [];
       list.replaceChildren();
       if (!bases.length) {
-        list.append(h('p', {
-          class: 'muted small',
-          text: 'No knowledge bases yet. Create one, add documents, then attach it to a chat with the + button.',
-        }));
+        list.append(emptyState({ icon: 'knowledge', title: 'No knowledge bases yet',
+          text: 'Create one above, add documents, then pin it to a chat or project from its Knowledge panel.' }));
         return;
       }
       for (const kb of bases) {
@@ -92,6 +93,7 @@ export function openKnowledge({ user }) {
     if (closed) return;
     const current = ++view;
     stopPolling();
+    address(`#/chats/knowledge/${encodeURIComponent(id)}`);
     body.replaceChildren(h('p', { class: 'muted small', text: 'Loading…' }));
 
     try {
@@ -133,6 +135,7 @@ export function openKnowledge({ user }) {
         h('button', { class: 'btn', type: 'button', text: '‹ All knowledge bases', onclick: showList }),
         owned ? ownerEditor(kb) : sharedHeader(kb, access),
         filesSection(kb, files, owned),
+        files.length ? searchSection(kb) : null,
         owned ? uploadSection(kb) : null,
         owned ? existingFileSection(kb, available) : null,
         owned ? sharingSection(kb, shares) : leaveSection(kb, access),
@@ -219,6 +222,7 @@ export function openKnowledge({ user }) {
           h('div', { class: 'muted small', text: meta }),
           h('div', { class: 'kb-status', text: fileStatus(file) }),
         ),
+        h('button', { class: 'btn', type: 'button', text: 'View text', onclick: () => showText(file) }),
         owned ? h('button', {
           class: 'btn danger',
           type: 'button',
@@ -235,6 +239,42 @@ export function openKnowledge({ user }) {
       ));
     }
     return h('section', { class: 'settings-section' }, h('h3', { text: 'Files' }), container);
+  }
+
+  // Search one knowledge base the way Burrow does when it answers.
+  function searchSection(kb) {
+    const input = h('input', { type: 'search', placeholder: 'Search these documents', 'aria-label': `Search ${kb.name}` });
+    const results = h('div', { class: 'kb-results', 'aria-live': 'polite' });
+    const form = h('form', { class: 'inline-form' }, input, h('button', { class: 'btn', type: 'submit', text: 'Search' }));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const query = input.value.trim();
+      if (!query) return;
+      results.replaceChildren(h('p', { class: 'muted small', role: 'status', text: 'Searching…' }));
+      try {
+        const result = await request(`/v1/knowledge/${kb.id}/search`, { method: 'POST', body: { query, limit: 8 } });
+        const hits = Array.isArray(result?.data) ? result.data : [];
+        results.replaceChildren(...(hits.length ? hits.map((hit) => h('article', { class: 'kb-hit' },
+          h('div', { class: 'kb-hit-head' }, h('strong', { text: hit.file_name || 'Document' }), h('span', { class: 'muted small', text: [hit.page ? `Page ${hit.page}` : '', typeof hit.score === 'number' ? `Match ${Math.round(hit.score * 100)}%` : ''].filter(Boolean).join(' · ') })),
+          h('p', { class: 'kb-hit-text', text: String(hit.content || '').slice(0, 600) })))
+          : [h('p', { class: 'muted small', text: 'No passages match. Try other words.' })]));
+      } catch (error) { results.replaceChildren(h('p', { class: 'form-error', role: 'alert', text: error.message || "Can't reach the server" })); }
+    });
+    return h('section', { class: 'settings-section' }, h('h3', { text: 'Search' }), h('p', { class: 'muted small', text: 'See which passages Burrow would find for a question.' }), form, results);
+  }
+
+  // The text Burrow extracted from a document, page by page.
+  async function showText(file) {
+    const body = h('div', { class: 'kb-text' }, h('p', { class: 'muted small', role: 'status', text: 'Loading text…' }));
+    openModal({ title: file.name, content: body, wide: true });
+    try {
+      const result = await request(`/v1/files/${file.id}/text`);
+      const pages = Array.isArray(result?.pages) ? result.pages : [];
+      if (!pages.length) { body.replaceChildren(h('p', { class: 'muted', text: result?.status && result.status !== 'ready' ? `This document is ${result.status}. Try again when it is ready.` : 'No text could be extracted from this document.' })); return; }
+      body.replaceChildren(...pages.map((page, index) => h('section', { class: 'kb-page' },
+        pages.length > 1 ? h('h3', { class: 'sub', text: `Page ${page.page ?? index + 1}` }) : null,
+        h('pre', { class: 'kb-page-text', text: typeof page === 'string' ? page : (page.text ?? page.content ?? '') }))));
+    } catch (error) { body.replaceChildren(h('p', { class: 'form-error', role: 'alert', text: error.message || "Can't reach the server" })); }
   }
 
   function uploadSection(kb) {
@@ -473,7 +513,7 @@ export function openKnowledge({ user }) {
     );
   }
 
-  showList();
+  if (initialId) showDetail(initialId); else showList();
   return modal;
 }
 

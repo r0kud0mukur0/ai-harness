@@ -230,7 +230,11 @@ fn ordinary_commands_and_new_workspace_arguments_keep_parsing() {
     assert!(crate::Cli::try_parse_from(["harness-cli"]).unwrap().cmd.is_none());
     assert!(matches!(crate::Cli::try_parse_from(["harness", "ui", "--conv", "abc"]).unwrap().cmd, Some(crate::Cmd::Ui { conv: Some(id) }) if id == "abc"));
     assert!(matches!(crate::Cli::try_parse_from(["harness-cli", "chat", "hello"]).unwrap().cmd, Some(crate::Cmd::Chat { .. })));
-    assert!(matches!(crate::Cli::try_parse_from(["harness-cli", "sessions", "--json"]).unwrap().cmd, Some(crate::Cmd::Sessions { json: true, .. })));
+    // --json is a root flag now, accepted before or after the command.
+    for args in [["harness-cli", "sessions", "--json"], ["harness-cli", "--json", "sessions"]] {
+        let cli = crate::Cli::try_parse_from(args).unwrap();
+        assert!(cli.json && matches!(cli.cmd, Some(crate::Cmd::Sessions { .. })));
+    }
     assert!(crate::Cli::try_parse_from(["harness-cli", "agent", "--help"]).is_err_and(|e| e.kind() == clap::error::ErrorKind::DisplayHelp));
 }
 

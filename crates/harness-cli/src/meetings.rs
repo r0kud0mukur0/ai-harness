@@ -28,28 +28,49 @@ impl Edit {
 }
 #[derive(Subcommand)]
 pub enum MeetingCommand {
+    /// List meetings.
     List { #[arg(long,default_value_t=100)] limit: u16 },
+    /// Add a meeting.
     Create { #[command(flatten)] input: Body, #[arg(long)] title: Option<String>, #[arg(long)] meet_url: Option<String> },
+    /// Show a meeting.
     Get { id: String },
+    /// Change a meeting's title or link.
     Update { id: String, #[command(flatten)] fields: Edit },
+    /// Edit a meeting's notes and action items.
+    ///
     /// Edit notes/action items with a required expected revision (body/file/stdin supported).
     Notes { id: String, #[command(flatten)] fields: Edit },
+    /// Start capturing a meeting you have joined in the browser.
+    ///
     /// Start capture for an already joined browser meeting. Only --pairing reveals the new token.
     Start { id: String, #[arg(long)] pairing: bool },
+    /// Stop capturing.
     Stop { id: String },
+    /// Revoke the capture companion's access.
     Revoke { id: String },
+    /// Delete a meeting.
     Delete { id: String, #[arg(long)] yes: bool },
+    /// Show the transcript.
     Transcript { id: String, #[arg(long,default_value_t=0)] after: u64, #[arg(long,default_value_t=200)] limit: u16 },
+    /// Write notes from the transcript with a model.
+    ///
     /// Explicit model generation; stale sources are returned without overwriting notes.
     GenerateNotes { id: String, #[arg(long)] expected_notes_revision: i64, #[arg(long)] model: Option<String> },
+    /// Save the meeting as Markdown, text or JSON.
+    ///
     /// Write only to this requested path; existing files are protected unless --overwrite is set.
     Export { id: String, #[arg(long,value_parser=["markdown","text","json"],default_value="markdown")] format: String, #[arg(long)] output: PathBuf, #[arg(long)] overwrite: bool },
+    /// Suggested artifact changes from a meeting.
     Proposal { #[command(subcommand)] command: ProposalCommand },
 }
 #[derive(Subcommand)]
 pub enum ProposalCommand {
+    /// List suggested changes.
     List { meeting: String },
+    /// Show one suggested change.
     Get { meeting: String, proposal: String },
+    /// Generate a suggested change to review.
+    ///
     /// Generate a reviewable preview, never apply it. Use the printed request ID to cancel from another terminal.
     Generate {
         meeting: String, #[command(flatten)] input: Body,
@@ -59,8 +80,12 @@ pub enum ProposalCommand {
         #[arg(long,value_parser=["whiteboard","sheet","dashboard"])] kind: Option<String>,
         #[arg(long)] title: Option<String>, #[arg(long)] model: Option<String>,
     },
+    /// Apply a suggested change you reviewed.
+    ///
     /// Apply exactly the hash reviewed with proposal get. Conflicts never retry.
     Apply { meeting: String, proposal: String, #[command(flatten)] input: Body, #[arg(long)] content_hash: Option<String>, #[arg(long)] yes: bool },
+    /// Discard a suggested change.
+    ///
     /// Discard a preview or cancel an in-flight/queued generation.
     Discard { meeting: String, proposal: String, #[arg(long)] yes: bool },
 }
@@ -122,5 +147,5 @@ pub async fn run(c:&Client,cmd:MeetingCommand,machine:bool)->anyhow::Result<()>{
             },
         },
     };
-    if machine{println!("{}",serde_json::to_string(&result)?);}else{println!("{}",serde_json::to_string_pretty(&result)?);}Ok(())
+    if machine{println!("{}",serde_json::to_string(&result)?);}else{crate::output::human(&result);}Ok(())
 }

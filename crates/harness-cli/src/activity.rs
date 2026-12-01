@@ -70,7 +70,7 @@ pub async fn run(client: &Client, command: Activity, json_output: bool) -> anyho
             }
             let rows = v["data"].as_array().cloned().unwrap_or_default();
             if rows.is_empty() {
-                println!("No activity yet.");
+                crate::output::done("No activity yet.");
             }
             for row in &rows {
                 let title = row["title"].as_str().unwrap_or("");
@@ -123,7 +123,7 @@ fn recap_path(base: &str, month: &str, tz: Option<&str>) -> String {
 }
 
 fn print_json(v: &Value) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()));
+    crate::output::print_json(v);
 }
 
 use crate::terminal::{DIM, RESET};

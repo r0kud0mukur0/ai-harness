@@ -303,7 +303,7 @@ pub async fn run_group(c: &Client, a: GroupArgs, json: bool) -> anyhow::Result<(
             }
             let d = rows(&v);
             if d.is_empty() {
-                println!("no groups");
+                crate::output::done("no groups");
                 return Ok(());
             }
             for g in d {
@@ -323,7 +323,7 @@ pub async fn run_group(c: &Client, a: GroupArgs, json: bool) -> anyhow::Result<(
             if json {
                 return print_json(&v);
             }
-            println!("created group {}  {}", field(&v, "id"), field(&v, "name"));
+            crate::output::done(format!("created group {}  {}", field(&v, "id"), field(&v, "name")));
             Ok(())
         }
         GroupCmd::Update { id, name, description } => {
@@ -344,7 +344,7 @@ pub async fn run_group(c: &Client, a: GroupArgs, json: bool) -> anyhow::Result<(
             if json {
                 return print_json(&v);
             }
-            println!("updated group {}  {}", field(&v, "id"), field(&v, "name"));
+            crate::output::done(format!("updated group {}  {}", field(&v, "id"), field(&v, "name")));
             Ok(())
         }
         GroupCmd::Delete { id, yes } => {
@@ -356,7 +356,7 @@ pub async fn run_group(c: &Client, a: GroupArgs, json: bool) -> anyhow::Result<(
             if json {
                 return print_json(&v);
             }
-            println!("deleted group {id}");
+            crate::output::done(format!("deleted group {id}"));
             Ok(())
         }
         GroupCmd::Members { id, user, clear, yes } => {
@@ -398,7 +398,7 @@ pub async fn run_grant(c: &Client, a: GrantArgs, json: bool) -> anyhow::Result<(
             }
             let d = rows(&v);
             if d.is_empty() {
-                println!("no grants");
+                crate::output::done("no grants");
                 return Ok(());
             }
             for g in d {
@@ -451,7 +451,7 @@ pub async fn run_grant(c: &Client, a: GrantArgs, json: bool) -> anyhow::Result<(
             if json {
                 return print_json(&v);
             }
-            println!("deleted grant {id}");
+            crate::output::done(format!("deleted grant {id}"));
             Ok(())
         }
     }
@@ -461,7 +461,7 @@ fn print_share(v: &Value) -> anyhow::Result<()> {
     let s = v.get("share").unwrap_or(&Value::Null);
     println!("conversation {}  {}", field(s, "conversation_id"), esc_opt(s.get("title").and_then(Value::as_str)));
     println!("url: {}", field(s, "url"));
-    println!("created: {}  updated: {}", field(s, "created_at"), field(s, "updated_at"));
+    crate::output::done(format!("created: {}  updated: {}", field(s, "created_at"), field(s, "updated_at")));
     Ok(())
 }
 
@@ -474,7 +474,7 @@ pub async fn run_share(c: &Client, a: ShareArgs, json: bool) -> anyhow::Result<(
             }
             let d = rows(&v);
             if d.is_empty() {
-                println!("no share links");
+                crate::output::done("no share links");
                 return Ok(());
             }
             for s in d {
@@ -519,7 +519,7 @@ pub async fn run_share(c: &Client, a: ShareArgs, json: bool) -> anyhow::Result<(
             if json {
                 return print_json(&v);
             }
-            println!("revoked share for conversation {id}");
+            crate::output::done(format!("revoked share for conversation {id}"));
             Ok(())
         }
     }
@@ -537,7 +537,7 @@ pub async fn run_audit(c: &Client, a: AuditArgs, json: bool) -> anyhow::Result<(
             }
             let d = rows(&v);
             if d.is_empty() {
-                println!("no audit entries");
+                crate::output::done("no audit entries");
                 return Ok(());
             }
             for e in d {

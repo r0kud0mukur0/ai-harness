@@ -134,7 +134,7 @@ function showPasswordDialog({ title, password, email }) {
   openModal({ title, content });
 }
 
-export function openAdmin({ currentUser } = {}) {
+export function openAdmin({ currentUser, container = null, section = 'users' } = {}) {
   ensureStyles();
 
   const content = h('div', { class: 'admin' });
@@ -142,8 +142,10 @@ export function openAdmin({ currentUser } = {}) {
   const panels = h('div', { class: 'admin-panels' });
   content.append(tablist, panels);
 
-  const modal = openModal({ title: 'Admin', wide: true, content });
-  modal.dialog.classList.add('modal-wide');
+  // Settings → Admin shows one section at a time in its own page.
+  if (container) { tablist.hidden = true; container.replaceChildren(content); }
+  const modal = container ? { close() {}, body: container, dialog: container } : openModal({ title: 'Admin', wide: true, content });
+  if (!container) modal.dialog.classList.add('modal-wide');
 
   let usersCache = null;
   let groupsDirty = false;
@@ -959,7 +961,7 @@ export function openAdmin({ currentUser } = {}) {
   }
 
   for (const view of views.values()) panels.append(view.el);
-  select('users');
+  select(views.has(section) ? section : 'users');
 
   return modal;
 }

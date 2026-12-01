@@ -1,6 +1,6 @@
 import { openIntegrationScope } from './integration-scopes.js';
 import { request, getToken, uploadFile, downloadFile } from './api.js';
-import { h, openModal } from './ui.js';
+import { h, mountView, emptyState } from './ui.js';
 import { fields, choices, initialDraft, answerContent, safeRequestURL, isPending } from './mcp-forms.js';
 
 const activeTask = row => ['working', 'input_required', 'cancel_requested'].includes(row.status);
@@ -20,13 +20,13 @@ export function resetMcp() { for (const win of [...windows]) win.close(); }
 
 // Every modal owns its reads, mutations and timers. A late response cannot render
 // after close, tab change or account change. Mutations are never replayed.
-function surface(title) {
+function surface(title, container = null) {
   const controller = new AbortController(), account = getToken();
   const body = h('div', { class: 'mcp-panel' }), error = h('p', { role: 'alert', hidden: true });
   let timer;
   const valid = () => !controller.signal.aborted && account === getToken();
   const closeAccount = () => modal.close();
-  const modal = openModal({ page: title === 'Connectors', title, content: h('div', {}, error, body), wide: true, onClose: () => {
+  const modal = mountView({ container, page: title === 'Connectors', title, content: h('div', {}, error, body), wide: true, onClose: () => {
     controller.abort(); clearInterval(timer); windows.delete(modal);
     window.removeEventListener('harness-account-changed', closeAccount);
     window.removeEventListener('storage', closeAccount);
@@ -60,10 +60,10 @@ function surface(title) {
   return { ...modal, body, call, work, button, poll, valid, signal: controller.signal };
 }
 
-export function openMcp({ user, onAttach, initial = 'Input requests' } = {}) {
-  const s = surface('Connectors'), nav = h('div', { class: 'life-actions', 'aria-label': 'Connector views' });
+export function openMcp({ user, onAttach, initial = 'Input requests', container = null, hideNav = false } = {}) {
+  const s = surface('Connectors', container), nav = h('div', { class: 'life-actions', 'aria-label': 'Connector views', hidden: hideNav });
   const content = h('div', { class: 'mcp-panel' });
-  s.body.append(note('Tasks, requests and resources from your connected servers.'), nav, content);
+  s.body.append(hideNav ? '' : note('Tasks, requests and resources from your connected servers.'), nav, content);
   let current, version = 0, rows = [], cursor = null, busy = false;
   async function list(tab, append = false) {
     const turn = ++version;
@@ -92,12 +92,14 @@ export function openMcp({ user, onAttach, initial = 'Input requests' } = {}) {
       content.append(note('Imported files are stored privately without indexing. Sending them to a connector requires a separate approval.'), input);
     }
     if (current === 'Connectors') content.append(s.button('Add connector', () => addConnector(user, () => list(current))));
-    if (!rows.length) content.append(note(current === 'Input requests' ? 'No pending input requests.' : 'Nothing here yet.'));
+    if (!rows.length) content.append(current === 'Approvals' ? emptyState({ icon: 'check', title: 'Nothing to approve', text: 'When a connector wants to do something sensitive, Burrow asks you here first.' })
+      : current === 'Input requests' ? emptyState({ icon: 'question', title: 'No questions', text: 'Connectors sometimes need a detail from you to finish a task. Their questions show up here.' })
+      : note('Nothing here yet.'));
     for (const row of rows) {
       const item = h('section', { class: 'life-row' });
       if (current === 'Tasks') item.append(h('h3', { text: row.tool_name }), note(`${row.server_name} · ${row.status}`), s.button('Details', () => taskDetail(row.id)));
       else if (current === 'Input requests') item.append(h('h3', { text: row.server_name }), note(row.message), note(`Expires ${row.expires_at}`), s.button('Review request', () => elicitationDetail(row.elicitation_id, () => list(current))));
-      else if (current === 'Approvals') item.append(h('h3', { text: row.summary || row.tool }), pre(row.arguments), actions(...['approve', 'deny'].map(decision => s.button(decision === 'approve' ? 'Approve once' : 'Deny', async () => {
+      else if (current === 'Approvals') item.append(h('h3', { text: row.summary || row.tool }), pre(row.arguments), h('div', { class: 'button-pair' }, ...['approve', 'deny'].map(decision => s.button(decision === 'approve' ? 'Approve once' : 'Deny', async () => {
         await s.call(`/v1/runs/${row.run_id}/approvals/${row.approval_id}`, { method: 'POST', body: { decision } }); await list(current);
       }))));
       else if (current === 'Skills') item.append(h('h3', { text: row.name }), note(`${row.transport} · ${row.scope}`), s.button('Browse skills', () => skillList(row)));

@@ -188,7 +188,7 @@ export class Artifacts {
 
   renderEditor() {
     const artifact = this.artifact;
-    const back = h('button', { class: 'btn small-btn', type: 'button', text: '← Library', onclick: () => this.showLibrary() });
+    const back = h('button', { class: 'btn small-btn', type: 'button', text: `← ${this.callbacks.backLabel?.() || 'Library'}`, onclick: () => (this.callbacks.onBack ? this.callbacks.onBack() : this.showLibrary()) });
     const title = h('input', { class: 'artifact-title-input', value: artifact.title, maxlength: 160, disabled: artifact.access !== 'owner', 'aria-label': 'Artifact title' });
     title.addEventListener('change', async () => {
       const next = title.value.trim();

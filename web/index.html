@@ -4,22 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="oklch(98.5% 0.005 275)">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="oklch(18% 0.012 275)">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf8f2">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#20231f">
   <title>Burrow</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/ui-20261201b/app.css">
   <link rel="stylesheet" href="/ui-20261201b/workspace.css">
   <link rel="stylesheet" href="/ui-20261201b/admin.css">
   <link rel="stylesheet" href="/ui-20261201b/vendor/xterm.css">
+  <link rel="stylesheet" href="/ui-20261201b/shell.css">
 </head>
 <body>
   <div id="app">
     <section id="auth-screen" class="auth-screen" aria-label="Sign in to Burrow">
       <div class="auth-card">
-        <img class="brand-mark" src="/ui-20261201b/icon.svg" alt="" width="46" height="46">
+        <img class="brand-mark" src="/ui-20261201b/icon.svg" alt="" width="56" height="56">
         <h1>Burrow</h1>
-        <p class="auth-sub" id="auth-sub">Sign in to continue</p>
+        <p class="auth-sub" id="auth-sub">Sign in to your Burrow server</p>
         <form id="auth-form" novalidate>
           <div id="auth-register-fields" hidden>
             <label class="field">
@@ -40,98 +41,61 @@
             <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
           </label>
           <p id="auth-error" class="form-error" role="alert"></p>
-          <div class="auth-actions">
-            <button id="auth-submit" class="btn primary" type="submit">Sign in</button>
-            <button id="auth-toggle" class="link-btn" type="button">Have an invite?</button>
-          </div>
+          <button id="auth-submit" class="btn primary auth-primary" type="submit">Sign in</button>
         </form>
         <div id="auth-google" class="auth-google" hidden>
           <div class="auth-divider"><span>or</span></div>
-          <button id="auth-google-btn" class="btn google-btn" type="button">Continue with Google</button>
+          <button id="auth-google-btn" class="btn auth-primary google-btn" type="button">Continue with Google</button>
         </div>
+        <div class="auth-links">
+          <button id="auth-toggle" class="link-btn" type="button">Have an invite code?</button>
+          <span aria-hidden="true">·</span>
+          <button id="auth-privacy" class="link-btn" type="button">Privacy</button>
+        </div>
+        <p class="auth-hint" id="auth-hint">Accounts are created by your server's admin.</p>
       </div>
     </section>
 
-    <div id="shell" class="shell" hidden>
-<nav id="app-rail" class="app-rail" aria-label="Main navigation"><button id="rail-home" class="rail-button rail-logo" aria-label="Burrow home" title="Burrow"><img src="/ui-20261201b/icon.svg" alt=""></button><button id="rail-chats" class="rail-button" type="button" aria-label="Chats" title="Chats"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4Z"/></svg></button><button id="rail-inbox" class="rail-button" type="button" aria-label="Inbox" title="Inbox"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v16H4V4Zm0 10h5l2 3h2l2-3h5"/></svg></button><button id="rail-projects" class="rail-button" type="button" aria-label="Projects" title="Projects"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3V6Z"/></svg></button><button id="rail-tools" class="rail-button" type="button" aria-label="Tools & integrations" title="Tools & integrations"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path stroke-linecap="round" stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button><button id="rail-settings" class="rail-button" type="button" aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button></nav>
-      <aside id="sidebar" class="sidebar" aria-label="Chats">
-        <div class="sidebar-brand"><div class="search-wrap">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"></circle>
-            <path d="m20 20-3.5-3.5"></path>
-          </svg>
-          <label class="sr-only" for="search">Search chats</label>
-          <input id="search" type="search" placeholder="Search chats" autocomplete="off">
-        </div><button id="create-menu" class="icon-btn" type="button" aria-label="Create project or chat" title="Create">+</button><button id="close-drawer" class="icon-btn drawer-close" type="button" aria-label="Close sidebar">×</button></div>
-        <div class="sidebar-top">
-          <button id="new-chat" class="btn new-chat" type="button">
-            <span aria-hidden="true">+</span> New chat
-          </button>
-          <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.88 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.88.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.88V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"></path>
-            </svg>
-          </button>
-        </div>
-        <div class="sidebar-nav">
-          <button id="inbox-btn" class="nav-btn" type="button"><span>Inbox</span><span id="inbox-badge" class="nav-badge" hidden>0</span></button>
-        </div>
-        <nav class="primary-nav" aria-label="Personal">
-          <button id="projects-btn" class="nav-btn" type="button">Projects</button>
-          <button id="tools-btn" class="nav-btn" type="button">Tools & integrations</button>
-        </nav>
-        <div id="tools-source" hidden>
-        <details class="workspace-nav">
-          <summary>Personal</summary>
-          <p class="muted small">Your plans, documents and shared work.</p>
-          <div class="workspace-links">
+    <div id="shell" class="shell" hidden data-dest="chats">
+      <nav id="app-rail" class="app-rail" aria-label="Main">
+        <a class="rail-logo" href="#/chats" aria-label="Burrow, go to Chats" title="Burrow"><img src="/ui-20261201b/icon.svg" alt="" width="32" height="32"></a>
+        <a class="rail-link" data-dest="chats" href="#/chats"><span class="rail-icon" data-icon="chats"></span><span class="rail-label">Chats</span></a>
+        <a class="rail-link" data-dest="automations" href="#/automations"><span class="rail-icon" data-icon="automations"></span><span class="rail-label">Automations</span></a>
+        <a class="rail-link" data-dest="memory" href="#/memory"><span class="rail-icon" data-icon="memory"></span><span class="rail-label">Memory</span></a>
+        <a class="rail-link" data-dest="integrations" href="#/integrations"><span class="rail-icon" data-icon="integrations"></span><span class="rail-label">Integrations</span><span id="integrations-badge" class="count-badge rail-badge" hidden></span></a>
+        <a class="rail-link" data-dest="settings" href="#/settings"><span class="rail-icon" data-icon="settings"></span><span class="rail-label">Settings</span></a>
+      </nav>
 
-            <button id="artifacts-btn" class="nav-btn" type="button">Artifacts</button>
-            <button hidden id="meetings-btn" class="nav-btn" type="button">Meetings</button>
-            <button hidden id="plan-btn" class="nav-btn" type="button">Plan</button>
-            <button hidden id="captures-btn" class="nav-btn" type="button">Captures</button>
-            <button id="knowledge-btn" class="nav-btn" type="button">Knowledge</button>
-            <button id="jobs-btn" class="nav-btn" type="button">Scheduled jobs</button>
-            <button id="activity-btn" class="nav-btn" type="button">Activity</button>
+      <aside id="sidebar" class="sidebar list-column" aria-label="Chats">
+        <header class="list-header">
+          <h1 class="list-title">Chats</h1>
+          <div class="icon-set">
+            <button id="bell-btn" class="icon-btn" type="button" aria-label="Notifications" title="Notifications"><span class="btn-icon" data-icon="bell"></span><span id="inbox-badge" class="count-badge corner" hidden></span></button>
+            <button id="library-btn" class="icon-btn" type="button" aria-label="Library" title="Library" aria-haspopup="menu" aria-expanded="false"><span class="btn-icon" data-icon="library"></span></button>
+            <button id="new-btn" class="icon-btn" type="button" aria-label="New" title="New" aria-haspopup="menu" aria-expanded="false"><span class="btn-icon" data-icon="compose"></span></button>
           </div>
-          <details class="workspace-advanced">
-            <summary>Advanced tools</summary>
-            <div class="workspace-links">
-              <button id="mcp-btn" class="nav-btn" type="button">Connectors & requests</button>
-              <button hidden id="ship-btn" class="nav-btn" type="button">Publish changes</button>
-            </div>
-            <p class="muted small">Connected coding workspaces appear below when available. Their commands run on the connected computer.</p>
-          </details>
-        </details>
+        </header>
+        <div class="list-tools">
+          <div class="search-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            <label class="sr-only" for="search">Search chats</label>
+            <input id="search" type="search" placeholder="Search chats" autocomplete="off">
+          </div>
+          <button id="select-btn" class="icon-btn" type="button" aria-label="Select chats" title="Select chats" aria-pressed="false"><span class="btn-icon" data-icon="select"></span></button>
         </div>
-
-        <section id="remote-sessions" class="remote-sessions" aria-label="Remote sessions" hidden></section>
+        <div id="bulk-bar" class="bulk-bar" hidden></div>
+        <section id="remote-sessions" class="remote-sessions" aria-label="Connected coding workspaces" hidden></section>
         <div id="folder-bar" class="folder-bar"></div>
         <nav id="conversation-list" class="conversation-list" aria-label="Conversations"></nav>
         <div id="sidebar-empty" class="sidebar-empty" hidden>No chats yet.</div>
-        <div id="sidebar-loading" class="sidebar-loading" hidden>Loading…</div>
-        <button id="sidebar-account" class="sidebar-account" type="button">Account</button>
+        <div id="sidebar-loading" class="sidebar-loading" role="status" hidden>Loading…</div>
       </aside>
 
-      <div id="drawer-scrim" class="drawer-scrim" aria-hidden="true"></div>
-
-      <main class="main">
+      <main class="main" aria-label="Chat">
         <header class="topbar">
-          <button id="menu-btn" class="icon-btn menu-btn" type="button" aria-label="Open sidebar" aria-expanded="false">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h16"></path>
-            </svg>
-          </button>
-          <div id="chat-title" class="chat-title">New chat</div>
-          <div class="topbar-actions">
-            <button id="settings-top-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.88 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.88.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.88V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"></path>
-              </svg>
-            </button>
-          </div>
+          <a id="menu-btn" class="icon-btn back-btn" href="#/chats" aria-label="Back to Chats" title="Back to Chats"><span class="btn-icon" data-icon="back"></span></a>
+          <button id="chat-title" class="chat-title" type="button" title="Rename chat">New chat</button>
+          <div class="topbar-actions"></div>
         </header>
 
         <div id="remote-bar" class="remote-bar" hidden></div>
@@ -141,6 +105,7 @@
         </div>
 
         <div id="empty-state" class="empty-state">
+          <img class="empty-mark" src="/ui-20261201b/icon.svg" alt="" width="44" height="44">
           <h2>What's on your mind?</h2>
           <p>Ask a question, work on a project, or attach a file.</p>
         </div>
@@ -149,25 +114,30 @@
           <div id="approval-area" class="approval-area" aria-live="polite" hidden></div>
           <button id="jump-latest" class="jump-latest" type="button" hidden>Jump to latest ↓</button>
           <form id="composer" class="composer">
+            <div id="new-chat-context" class="new-chat-context" hidden></div>
             <label class="sr-only" for="composer-input">Message</label>
             <textarea id="composer-input" rows="1" placeholder="Message Burrow, or type / for commands" autocomplete="off"></textarea>
             <div class="composer-row">
-              <label class="sr-only" for="project-select">Project for new chat</label><select id="project-select" class="model-select" aria-label="Project for new chat"><option value="">Personal chat</option></select><select id="chat-mode" class="model-select" aria-label="Chat mode" title="Plan drafts an approach without executing tools"><option value="build">Build</option><option value="plan">Plan</option></select><select id="model-family" class="model-select" aria-label="Model"></select>
-              <label class="sr-only" for="model-select">Effort</label>
-              <select id="model-select" class="model-select" title="Effort"></select>
-              <label class="sr-only" for="preset-select">Preset</label>
-              <select id="preset-select" class="model-select" title="Preset for a new chat" hidden></select>
-              <div class="composer-actions">
-                <button id="stop-btn" class="btn stop-btn" type="button" hidden>Stop</button>
-                <button id="send-btn" class="send-btn" type="submit" aria-label="Send" title="Send">↑</button>
+              <div id="chat-mode" class="segmented compact mode-toggle" role="radiogroup" aria-label="Mode" title="Plan drafts an approach without running tools"></div>
+              <div class="composer-right">
+                <label class="sr-only" for="model-family">Model</label>
+                <select id="model-family" class="model-select" title="Model"></select>
+                <label class="sr-only" for="model-select">Effort</label>
+                <select id="model-select" class="model-select" title="Effort"></select>
+                <select id="preset-select" class="model-select" aria-label="Preset" hidden></select>
+                <div class="composer-actions">
+                  <button id="stop-btn" class="btn stop-btn" type="button" hidden>Stop</button>
+                  <button id="send-btn" class="send-btn" type="submit" aria-label="Send" title="Send">↑</button>
+                </div>
               </div>
             </div>
           </form>
-
         </div>
 
         <section id="artifact-app" class="artifact-app" aria-label="Artifacts" hidden></section>
       </main>
+
+      <section id="dest-view" class="dest-view" hidden></section>
     </div>
 
     <div id="toast-stack" class="toast-stack" aria-live="polite"></div>

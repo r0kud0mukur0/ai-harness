@@ -161,9 +161,9 @@ pub async fn pin(c: &Client, cmd: Pin, json: bool) -> anyhow::Result<()> {
         }
     };
     print(&value, json, |v| {
-        if let Some(id) = v["removed"].as_str() { println!("Removed {id}"); return; }
+        if let Some(id) = v["removed"].as_str() { crate::output::done(format!("Removed {id}")); return; }
         let rows = v["data"].as_array().cloned().unwrap_or_default();
-        if rows.is_empty() { println!("Nothing pinned."); }
+        if rows.is_empty() { crate::output::done("Nothing pinned."); }
         for p in rows {
             println!("{}  {:<9}  {}", p["id"].as_str().unwrap_or(""), p["type"].as_str().unwrap_or(""), p["name"].as_str().unwrap_or("(unavailable)"));
         }
@@ -194,7 +194,7 @@ pub async fn codebase(c: &Client, cmd: Codebase, json: bool) -> anyhow::Result<(
             };
             print(&v, json, |v| {
                 let g = &v["graph"];
-                if g.is_null() { println!("No scan yet. Run: burrow codebase scan {project}"); return; }
+                if g.is_null() { crate::output::done(format!("No scan yet. Run: burrow codebase scan {project}")); return; }
                 let files = g["files"].as_array().cloned().unwrap_or_default();
                 let edges = g["edges"].as_array().map(|e| e.len()).unwrap_or(0);
                 println!("{} files, {} imports{} (scanned {})", files.len(), edges,

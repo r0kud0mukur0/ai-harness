@@ -16,9 +16,11 @@ const LIMIT: usize = 512 * 1024;
 pub enum Command {
     /// List artifacts accessible to this account
     List,
+    /// Show an artifact.
     Get {
         id: String,
     },
+    /// Create a whiteboard, sheet or dashboard.
     Create {
         #[arg(value_enum)]
         kind: Kind,
@@ -26,20 +28,26 @@ pub enum Command {
         #[arg(long)]
         file: Option<PathBuf>,
     },
+    /// Rename an artifact.
     Rename {
         id: String,
         title: String,
     },
+    /// Delete an artifact.
     Delete {
         id: String,
         #[arg(long)]
         yes: bool,
     },
+    /// Read or replace a whole artifact document as JSON.
+    ///
     /// Read or replace a complete document (JSON file or - for stdin)
     Document {
         #[command(subcommand)]
         command: DocumentCommand,
     },
+    /// Show calculated values for a sheet tab, range or chart.
+    ///
     /// Authoritative saved values; select a tab/range or chart
     Computed {
         id: String,
@@ -50,28 +58,37 @@ pub enum Command {
         #[arg(long)]
         chart: Option<String>,
     },
+    /// Edit whiteboard elements and connectors, or export SVG.
     Board {
         #[command(subcommand)]
         command: BoardCommand,
     },
+    /// Edit sheet cells, ranges and tabs, or import and export CSV.
     Sheet {
         #[command(subcommand)]
         command: SheetCommand,
     },
+    /// List, add or remove dashboard charts.
     Chart {
         #[command(subcommand)]
         command: ChartCommand,
     },
+    /// Who can view or edit an artifact.
     Members {
         #[command(subcommand)]
         command: MembersCommand,
     },
+    /// Earlier versions of an artifact, and restoring one.
     History {
         #[command(subcommand)]
         command: HistoryCommand,
     },
+    /// Replace an artifact document from a JSON file.
+    ///
     /// Replace a document from JSON; requires --revision and confirmation
     Import(Replace),
+    /// Save an artifact document as JSON, to stdout or a new file.
+    ///
     /// Export lossless document JSON, to stdout or a new file
     Export(Output),
 }
@@ -120,15 +137,19 @@ pub struct Output {
 }
 #[derive(Subcommand)]
 pub enum DocumentCommand {
+    /// Print the document as JSON.
     Get { id: String },
+    /// Replace the document from a JSON file.
     Set(Replace),
 }
 #[derive(Subcommand)]
 pub enum BoardCommand {
+    /// Add, replace or remove whiteboard elements.
     Element {
         #[command(subcommand)]
         command: ObjectCommand,
     },
+    /// Add, replace or remove lines between elements.
     Connector {
         #[command(subcommand)]
         command: ObjectCommand,
@@ -138,8 +159,11 @@ pub enum BoardCommand {
 }
 #[derive(Subcommand)]
 pub enum ObjectCommand {
+    /// Add or replace an object from JSON (including its id).
+    ///
     /// Add or replace an object supplied as JSON (including its id)
     Put(Replace),
+    /// Remove an object by id.
     Remove {
         #[command(flatten)]
         edit: Edit,
@@ -150,18 +174,22 @@ pub enum ObjectCommand {
 }
 #[derive(Subcommand)]
 pub enum SheetCommand {
+    /// Read, set or clear one cell.
     Cell {
         #[command(subcommand)]
         command: CellCommand,
     },
+    /// Read or set a block of cells.
     Range {
         #[command(subcommand)]
         command: RangeCommand,
     },
+    /// List, add, rename, remove or select tabs.
     Tab {
         #[command(subcommand)]
         command: TabCommand,
     },
+    /// Import or export one tab as CSV.
     Csv {
         #[command(subcommand)]
         command: CsvCommand,
@@ -169,6 +197,7 @@ pub enum SheetCommand {
 }
 #[derive(Subcommand)]
 pub enum CellCommand {
+    /// Show a cell value and formula.
     Get {
         id: String,
         tab: String,
@@ -185,6 +214,7 @@ pub enum CellCommand {
         #[arg(long)]
         format: Option<PathBuf>,
     },
+    /// Empty a cell.
     Clear {
         #[command(flatten)]
         edit: Edit,
@@ -216,9 +246,11 @@ pub enum RangeCommand {
 }
 #[derive(Subcommand)]
 pub enum TabCommand {
+    /// List tabs.
     List {
         id: String,
     },
+    /// Add a tab.
     Add {
         #[command(flatten)]
         edit: Edit,
@@ -230,6 +262,7 @@ pub enum TabCommand {
         #[arg(long, default_value_t = 8)]
         columns: u64,
     },
+    /// Rename or resize a tab.
     Update {
         #[command(flatten)]
         edit: Edit,
@@ -241,6 +274,7 @@ pub enum TabCommand {
         #[arg(long)]
         columns: Option<u64>,
     },
+    /// Remove a tab.
     Remove {
         #[command(flatten)]
         edit: Edit,
@@ -248,6 +282,7 @@ pub enum TabCommand {
         #[arg(long)]
         yes: bool,
     },
+    /// Make a tab the one that opens first.
     Select {
         #[command(flatten)]
         edit: Edit,
@@ -276,10 +311,13 @@ pub enum CsvCommand {
 }
 #[derive(Subcommand)]
 pub enum ChartCommand {
+    /// List charts.
     List {
         id: String,
     },
+    /// Add or replace a chart from JSON.
     Put(Replace),
+    /// Remove a chart.
     Remove {
         #[command(flatten)]
         edit: Edit,
@@ -290,15 +328,18 @@ pub enum ChartCommand {
 }
 #[derive(Subcommand)]
 pub enum MembersCommand {
+    /// List who can open the artifact.
     List {
         id: String,
     },
+    /// Give someone view or edit access.
     Grant {
         id: String,
         email: String,
         #[arg(value_enum)]
         role: Role,
     },
+    /// Remove someone's access.
     Revoke {
         id: String,
         user_id: String,
@@ -308,13 +349,16 @@ pub enum MembersCommand {
 }
 #[derive(Subcommand)]
 pub enum HistoryCommand {
+    /// List earlier versions.
     List {
         id: String,
     },
+    /// Show one earlier version.
     Show {
         id: String,
         revision: u64,
     },
+    /// Restore an earlier version.
     Restore {
         #[command(flatten)]
         edit: Edit,
@@ -325,12 +369,11 @@ pub enum HistoryCommand {
 }
 
 fn print(value: &Value, compact: bool) -> anyhow::Result<()> {
-    let output = if compact {
-        serde_json::to_string(value)?
+    if compact {
+        writeln!(std::io::stdout().lock(), "{}", serde_json::to_string(value)?)?;
     } else {
-        serde_json::to_string_pretty(value)?
-    };
-    writeln!(std::io::stdout().lock(), "{output}")?;
+        crate::output::human(value);
+    }
     Ok(())
 }
 fn confirm(yes: bool, action: &str) -> anyhow::Result<()> {
