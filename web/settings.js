@@ -22,7 +22,7 @@ export function openSettings(options = {}) {
   body.append(h('section', { class: 'settings-section' },
     h('h3', { text: 'Memory & skills' }),
     h('div', { class: 'settings-row' },
-      h('span', { class: 'label', text: 'What Harness remembers and has learned' }),
+      h('span', { class: 'label', text: 'What Burrow remembers and has learned' }),
       h('button', { class: 'btn', type: 'button', text: 'Open', onclick: () => openLearning({ onChanged: options.onLearned }) }),
     ),
   ));

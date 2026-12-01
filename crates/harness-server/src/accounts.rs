@@ -1,4 +1,4 @@
-//! Users, device sessions and invites. Harness is the identity authority.
+//! Users, device sessions and invites. Burrow is the identity authority.
 
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,

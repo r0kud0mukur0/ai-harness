@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const binary = process.env.HARNESS_CLI_PATH || path.resolve(__dirname, '../../target/debug/harness-cli' + (process.platform === 'win32' ? '.exe' : ''));
+const binary = process.env.HARNESS_CLI_PATH || path.resolve(__dirname, '../../target/debug/burrow' + (process.platform === 'win32' ? '.exe' : ''));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-cli-'));
 const docs = new Map(); const history = new Map(); const requests = []; let next = 1; let race = false; let revoked = false;
 const id = () => `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`;

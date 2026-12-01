@@ -1,8 +1,8 @@
-# AI Harness iOS App Privacy Policy
+# Burrow iOS App Privacy Policy
 
 **Effective date: 1 December 2026**
 
-This policy applies to the AI Harness iOS app.
+This policy applies to the Burrow iOS app.
 
 ## Data collection by the app developer
 
@@ -10,7 +10,7 @@ The app developer collects no data. The app has no analytics, no tracking, and n
 
 ## Your chosen server
 
-The app connects only to the AI Harness server URL that you enter. It does not connect to a server operated by the app developer.
+The app connects only to the Burrow server URL that you enter. It does not connect to a server operated by the app developer.
 
 Your account details, conversations, messages, files, settings, and related app data are processed and stored by that server. The server is operated by its administrator, not by the app developer. The administrator controls that server's hosting, security, logs, backups, retention, and access to stored data. Contact the server administrator for information about those practices.
 
@@ -30,7 +30,7 @@ You can sign in with an email and password, or with Sign in with Apple or Google
 
 ## Credentials
 
-The app stores credentials and authentication secrets in the device Keychain. This includes AI Harness session credentials and, when configured, Cloudflare Access service-token credentials. Protect access to your device and its Keychain.
+The app stores credentials and authentication secrets in the device Keychain. This includes Burrow session credentials and, when configured, Cloudflare Access service-token credentials. Protect access to your device and its Keychain.
 
 ## Account deletion
 
@@ -40,4 +40,4 @@ The app developer cannot delete server data on your behalf because the developer
 
 ## Contact
 
-To contact the app developer about this privacy policy, open an issue on the AI Harness GitHub repository.
+To contact the app developer about this privacy policy, open an issue on the Burrow GitHub repository.

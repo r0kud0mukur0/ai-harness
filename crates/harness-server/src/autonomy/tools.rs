@@ -222,7 +222,7 @@ async fn schedule(state: &AppState, owner: Uuid, a: &Value) -> anyhow::Result<St
 
 // ---------- delegate_task ----------
 
-const SUBAGENT_PROMPT: &str = "You are a subagent of Harness. Another agent gave you one task. Work on it with your tools, \
+const SUBAGENT_PROMPT: &str = "You are a subagent of Burrow. Another agent gave you one task. Work on it with your tools, \
     then reply with a complete, self-contained report of what you found or did: the parent sees only your final answer. \
     Do not ask questions; if something blocks you, say what and stop.";
 

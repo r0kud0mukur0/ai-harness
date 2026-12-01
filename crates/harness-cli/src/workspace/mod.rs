@@ -33,7 +33,7 @@ fn restore_terminal() {
 impl Drop for TerminalGuard { fn drop(&mut self) { restore_terminal(); } }
 
 pub async fn run(client: &Client, cfg: &Config, initial: Option<String>) -> anyhow::Result<()> {
-    anyhow::ensure!(io::stdin().is_terminal() && io::stdout().is_terminal(), "workspace requires an interactive terminal; use `harness-cli chat` or a detailed command for pipes");
+    anyhow::ensure!(io::stdin().is_terminal() && io::stdout().is_terminal(), "workspace requires an interactive terminal; use `burrow chat` or a detailed command for pipes");
     // Authentication errors reach the ordinary terminal before raw mode starts.
     let account = client.get("/v1/me").await?;
     let _guard = TerminalGuard::enter()?;

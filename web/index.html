@@ -6,19 +6,19 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="oklch(98.5% 0.005 275)">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="oklch(18% 0.012 275)">
-  <title>Self-Hosted Harness</title>
+  <title>Burrow</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/ui-20261130c/app.css">
-  <link rel="stylesheet" href="/ui-20261130c/workspace.css">
-  <link rel="stylesheet" href="/ui-20261130c/admin.css">
-  <link rel="stylesheet" href="/ui-20261130c/vendor/xterm.css">
+  <link rel="stylesheet" href="/ui-20261201b/app.css">
+  <link rel="stylesheet" href="/ui-20261201b/workspace.css">
+  <link rel="stylesheet" href="/ui-20261201b/admin.css">
+  <link rel="stylesheet" href="/ui-20261201b/vendor/xterm.css">
 </head>
 <body>
   <div id="app">
-    <section id="auth-screen" class="auth-screen" aria-label="Sign in to Self-Hosted Harness">
+    <section id="auth-screen" class="auth-screen" aria-label="Sign in to Burrow">
       <div class="auth-card">
-        <img class="brand-mark" src="/ui-20261130c/icon.svg" alt="" width="46" height="46">
-        <h1>Self-Hosted Harness</h1>
+        <img class="brand-mark" src="/ui-20261201b/icon.svg" alt="" width="46" height="46">
+        <h1>Burrow</h1>
         <p class="auth-sub" id="auth-sub">Sign in to continue</p>
         <form id="auth-form" novalidate>
           <div id="auth-register-fields" hidden>
@@ -53,7 +53,7 @@
     </section>
 
     <div id="shell" class="shell" hidden>
-<nav id="app-rail" class="app-rail" aria-label="Main navigation"><button id="rail-home" class="rail-button rail-logo" aria-label="Harness home" title="Harness"><img src="/ui-20261130c/icon.svg" alt=""></button><button id="rail-chats" class="rail-button" type="button" aria-label="Chats" title="Chats"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4Z"/></svg></button><button id="rail-inbox" class="rail-button" type="button" aria-label="Inbox" title="Inbox"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v16H4V4Zm0 10h5l2 3h2l2-3h5"/></svg></button><button id="rail-projects" class="rail-button" type="button" aria-label="Projects" title="Projects"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3V6Z"/></svg></button><button id="rail-tools" class="rail-button" type="button" aria-label="Tools & integrations" title="Tools & integrations"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path stroke-linecap="round" stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button><button id="rail-settings" class="rail-button" type="button" aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button></nav>
+<nav id="app-rail" class="app-rail" aria-label="Main navigation"><button id="rail-home" class="rail-button rail-logo" aria-label="Burrow home" title="Burrow"><img src="/ui-20261201b/icon.svg" alt=""></button><button id="rail-chats" class="rail-button" type="button" aria-label="Chats" title="Chats"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4Z"/></svg></button><button id="rail-inbox" class="rail-button" type="button" aria-label="Inbox" title="Inbox"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v16H4V4Zm0 10h5l2 3h2l2-3h5"/></svg></button><button id="rail-projects" class="rail-button" type="button" aria-label="Projects" title="Projects"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3V6Z"/></svg></button><button id="rail-tools" class="rail-button" type="button" aria-label="Tools & integrations" title="Tools & integrations"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path stroke-linecap="round" stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button><button id="rail-settings" class="rail-button" type="button" aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button></nav>
       <aside id="sidebar" class="sidebar" aria-label="Chats">
         <div class="sidebar-brand"><div class="search-wrap">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -150,7 +150,7 @@
           <button id="jump-latest" class="jump-latest" type="button" hidden>Jump to latest ↓</button>
           <form id="composer" class="composer">
             <label class="sr-only" for="composer-input">Message</label>
-            <textarea id="composer-input" rows="1" placeholder="Message Harness, or type / for commands" autocomplete="off"></textarea>
+            <textarea id="composer-input" rows="1" placeholder="Message Burrow, or type / for commands" autocomplete="off"></textarea>
             <div class="composer-row">
               <label class="sr-only" for="project-select">Project for new chat</label><select id="project-select" class="model-select" aria-label="Project for new chat"><option value="">Personal chat</option></select><select id="chat-mode" class="model-select" aria-label="Chat mode" title="Plan drafts an approach without executing tools"><option value="build">Build</option><option value="plan">Plan</option></select><select id="model-family" class="model-select" aria-label="Model"></select>
               <label class="sr-only" for="model-select">Effort</label>
@@ -174,6 +174,6 @@
     <div id="modal-root" class="modal-root" hidden></div>
   </div>
 
-  <script type="module" src="/ui-20261130c/app.js"></script>
+  <script type="module" src="/ui-20261201b/app.js"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
-//! `harness-cli`: talk to Harness from a terminal.
+//! `burrow`: talk to Burrow from a terminal.
 //!
-//! Works with any AI Harness server. When the server is behind Cloudflare
+//! Works with any Burrow server. When the server is behind Cloudflare
 //! Access, the CLI sends a service token with every request; a server reached
-//! directly (e.g. on the local network) ignores it. See `harness-cli help`.
+//! directly (e.g. on the local network) ignores it. See `burrow help`.
 
 mod agent;
 mod activity;
@@ -38,8 +38,8 @@ use store::{Config, Connection};
 use terminal::{BOLD, DIM, RESET};
 
 #[derive(Parser)]
-#[command(name = "harness-cli", version, about = "Chat with your AI Harness server from the terminal", color = clap::ColorChoice::Never,
-    after_help = "Start: harness-cli login, then harness-cli chat\nSend once: harness-cli chat Explain this change\nPipe input: git diff | harness-cli chat Review this diff\n\nChat and agent replies go to stdout. Prompts, thinking, tools and approvals go to stderr.\nRedirect either output stream or set NO_COLOR to disable terminal styling.")]
+#[command(name = "burrow", version, about = "Chat with your Burrow server from the terminal", color = clap::ColorChoice::Never,
+    after_help = "Start: burrow login, then burrow chat\nSend once: burrow chat Explain this change\nPipe input: git diff | burrow chat Review this diff\n\nChat and agent replies go to stdout. Prompts, thinking, tools and approvals go to stderr.\nRedirect either output stream or set NO_COLOR to disable terminal styling.")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -176,7 +176,7 @@ enum Cmd {
     Check,
     /// Send a message and stream the reply (no message: interactive chat)
     Chat {
-        /// The message; stdin is appended when piped (`git diff | harness-cli chat review this`)
+        /// The message; stdin is appended when piped (`git diff | burrow chat review this`)
         message: Vec<String>,
         /// Continue the last conversation
         #[arg(short = 'c', long = "continue")]
@@ -184,7 +184,7 @@ enum Cmd {
         /// Continue this conversation (id or a unique prefix)
         #[arg(long = "conv", conflicts_with = "cont")]
         conv: Option<String>,
-        /// Model id (see `harness-cli models`)
+        /// Model id (see `burrow models`)
         #[arg(short, long)]
         model: Option<String>,
         /// Print the model's thinking (to stderr)
@@ -192,7 +192,7 @@ enum Cmd {
         thinking: bool,
     },
     /// Remote-controllable coding agent: the model's tools run here, in DIR;
-    /// watch, steer and approve from the Harness app
+    /// watch, steer and approve from the Burrow app
     Agent {
         /// Folder the agent works in (default: the current folder)
         dir: Option<std::path::PathBuf>,
@@ -428,7 +428,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
 async fn check(cfg: &Config) -> anyhow::Result<()> {
     let c = Client::with_token(cfg, None)?;
     if c.base.is_empty() {
-        bail!("no server yet: run `harness-cli login`");
+        bail!("no server yet: run `burrow login`");
     }
     if !reqwest::Url::parse(&c.base).is_ok_and(|u| u.has_host() && matches!(u.scheme(), "http" | "https")) {
         bail!("enter a valid server address");
@@ -438,7 +438,7 @@ async fn check(cfg: &Config) -> anyhow::Result<()> {
         Err(e) => {
             let msg = format!("{e:#}");
             if msg.contains("(404 Not Found)") || msg.contains("not JSON") {
-                bail!("that address answered, but it isn't an AI Harness server (or it's an older version)");
+                bail!("that address answered, but it isn't a Burrow server (or it's an older version)");
             }
             if cfg.connection == Some(Connection::Tailscale) && msg.contains("can't reach") {
                 bail!("{msg}\nis Tailscale up? (`tailscale status`)");
@@ -446,10 +446,10 @@ async fn check(cfg: &Config) -> anyhow::Result<()> {
             return Err(e);
         }
     };
-    if info["name"].as_str() != Some("AI Harness") || info["version"].as_str().is_none() {
-        bail!("that address answered, but it isn't an AI Harness server (or it's an older version)");
+    if !client::is_server_name(&info["name"]) || info["version"].as_str().is_none() {
+        bail!("that address answered, but it isn't a Burrow server (or it's an older version)");
     }
-    println!("ok: {} — AI Harness {}", c.base, s(&info["version"]));
+    println!("ok: {} — Burrow {}", c.base, s(&info["version"]));
 
     let c = Client::new(cfg)?;
     if c.signed_in() {
@@ -476,9 +476,9 @@ fn signed_in(cfg: &Config) -> anyhow::Result<Client> {
     let c = Client::new(cfg)?;
     if !c.signed_in() {
         if cfg.server().is_empty() {
-            bail!("no server yet: run `harness-cli login`");
+            bail!("no server yet: run `burrow login`");
         }
-        bail!("not signed in to {}: run `harness-cli login`", cfg.server());
+        bail!("not signed in to {}: run `burrow login`", cfg.server());
     }
     Ok(c)
 }
@@ -631,7 +631,7 @@ async fn login(cfg: &mut Config, server: Option<String>, email: Option<String>, 
     cfg.email = Some(email);
     cfg.save()?;
     println!("signed in as {} on {}", s(&r["user"]["name"]), cfg.server());
-    println!("Run harness-cli to open your workspace.");
+    println!("Run burrow to open your workspace.");
     Ok(())
 }
 
@@ -773,7 +773,7 @@ async fn chat(cfg: &mut Config, words: Vec<String>, cont: bool, conv: Option<Str
         return Ok(());
     }
     if !std::io::stdin().is_terminal() {
-        bail!("nothing to send: pass a message or pipe text to `harness-cli chat`");
+        bail!("nothing to send: pass a message or pipe text to `burrow chat`");
     }
 
     eprintln!("chatting on {} ({}). /new starts over, /model NAME switches, /exit or Ctrl-D quits.", c.base, model.as_deref().unwrap_or("default model"));
@@ -878,7 +878,7 @@ impl Render {
             }
             "approval.requested" => {
                 self.end_thinking();
-                eprintln!("{DIM}Approval pending: {}\nArguments: {}\nAnswer in Harness; Ctrl-C stops this run.{RESET}", terminal::visible(&s(&d["summary"])), terminal::visible(&d["arguments"].to_string()));
+                eprintln!("{DIM}Approval pending: {}\nArguments: {}\nAnswer in Burrow; Ctrl-C stops this run.{RESET}", terminal::visible(&s(&d["summary"])), terminal::visible(&d["arguments"].to_string()));
             }
             "approval.resolved" => eprintln!("{DIM}Approval {}: {}{RESET}", terminal::visible(&s(&d["approval_id"])), terminal::visible(&s(&d["decision"]))),
             "message.completed" => {

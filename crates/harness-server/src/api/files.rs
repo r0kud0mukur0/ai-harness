@@ -377,7 +377,7 @@ pub async fn kb_share(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uu
         .bind(&email)
         .fetch_optional(&st.db)
         .await?;
-    let (gid, gname) = grantee.ok_or_else(|| ApiError::BadRequest("no Harness user has that email".into()))?;
+    let (gid, gname) = grantee.ok_or_else(|| ApiError::BadRequest("no Burrow user has that email".into()))?;
     if gid == u.user.id {
         return Err(ApiError::BadRequest("you already own this knowledge base".into()));
     }

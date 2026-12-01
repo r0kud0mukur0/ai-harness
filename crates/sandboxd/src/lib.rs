@@ -1,4 +1,4 @@
-//! sandboxd — the in-sandbox agent of the Harness platform.
+//! sandboxd — the in-sandbox agent of the Burrow platform.
 //!
 //! Runs as a systemd service in each per-user LXC. It never listens on a
 //! port: it dials out to the control endpoint on the AI VM (10.88.0.1:7443),

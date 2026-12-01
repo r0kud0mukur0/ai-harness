@@ -126,8 +126,29 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// `BURROW_*` settings are the new names for `HARNESS_*` ones. A `BURROW_X` value
+/// fills `HARNESS_X` when that is unset, so either spelling works.
+fn alias_burrow_env() {
+    let aliases: Vec<(String, std::ffi::OsString)> = std::env::vars_os()
+        .filter_map(|(k, v)| {
+            let k = k.into_string().ok()?;
+            let rest = k.strip_prefix("BURROW_")?;
+            let target = format!("HARNESS_{rest}");
+            std::env::var_os(&target).is_none().then_some((target, v))
+        })
+        .collect();
+    for (k, v) in aliases {
+        // SAFETY: called first thing in `main`, before the runtime or any other thread starts.
+        unsafe { std::env::set_var(k, v) };
+    }
+}
+
+fn main() -> anyhow::Result<()> {
+    alias_burrow_env();
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run())
+}
+
+async fn run() -> anyhow::Result<()> {
     tracing_subscriber::registry()
         .with(tracing_subscriber::fmt::layer()
             .with_filter(tracing_subscriber::filter::filter_fn(|metadata|mcp::files::transport_log_allowed(metadata.target())))

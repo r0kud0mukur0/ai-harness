@@ -3,7 +3,7 @@ name = "harness-egress"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Filtering forward proxy for Harness sandboxes: allow/deny lists, no private addresses, secret injection, audit log"
+description = "Filtering forward proxy for Burrow sandboxes: allow/deny lists, no private addresses, secret injection, audit log"
 
 [[bin]]
 name = "harness-egress"

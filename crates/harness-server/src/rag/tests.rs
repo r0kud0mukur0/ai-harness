@@ -68,7 +68,7 @@ async fn create_kb(pool: &PgPool, owner: Uuid, name: &str) -> Uuid {
     id
 }
 
-const DOC: &str = "Harness keeps every user's chats apart with row-level security.\n\n\
+const DOC: &str = "Burrow keeps every user's chats apart with row-level security.\n\n\
     The heat exchanger on the north roof was replaced in March 2026 by Al-Rashid Engineering.\n\n\
     Invoices are archived for seven years in the finance office.\n\n\
     تم استبدال المضخة في الطابق الثاني في شهر مايو.";

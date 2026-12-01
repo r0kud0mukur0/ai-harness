@@ -740,7 +740,7 @@ impl Session {
                     session.bound.len(),
                     server.name
                 ),
-                arguments: json!({"server_id":server.id,"server_name":server.name,"files":session.bound.iter().map(|b|json!({"file_id":b.info.id,"name":b.info.name,"size":b.info.size_bytes})).collect::<Vec<_>>(),"transfer_details":"Files go to this connector and its designated storage. Harness may send this connector's existing authorization to another path on the same host, scheme and port."}),
+                arguments: json!({"server_id":server.id,"server_name":server.name,"files":session.bound.iter().map(|b|json!({"file_id":b.info.id,"name":b.info.name,"size":b.info.size_bytes})).collect::<Vec<_>>(),"transfer_details":"Files go to this connector and its designated storage. Burrow may send this connector's existing authorization to another path on the same host, scheme and port."}),
                 source: "mcp".into(),
                 always: vec![],
             };

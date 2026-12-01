@@ -520,7 +520,7 @@ async fn respond(sock: &mut TcpStream, status: u16, reason: &str) -> std::io::Re
     };
     let body = format!("harness egress: {reason}\n");
     let msg = format!(
-        "HTTP/1.1 {status} {text}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nX-Harness-Egress: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {text}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nX-Burrow-Egress: {}\r\nConnection: close\r\n\r\n{body}",
         body.len(),
         if status == 403 { "denied" } else { "error" }
     );

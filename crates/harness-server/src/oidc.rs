@@ -1,7 +1,7 @@
-//! Google sign-in. Harness is an OIDC relying party of Google (authorization
+//! Google sign-in. Burrow is an OIDC relying party of Google (authorization
 //! code + PKCE + nonce, ID token verified against Google's JWKS) and the
 //! OAuth authorization server of its own first-party apps: the web UI and the
-//! iPhone app each run PKCE against Harness and get a normal device session.
+//! iPhone app each run PKCE against Burrow and get a normal device session.
 //!
 //! Configuration (all optional; without a client file Google sign-in is off):
 //! - `HARNESS_GOOGLE_CLIENT_FILE`: JSON `{"client_id", "client_secret"}` or the
@@ -342,7 +342,7 @@ impl Refusal {
     pub fn description(&self) -> &'static str {
         match self {
             Refusal::AccessDenied(why) => why,
-            Refusal::InviteRequired => "no Harness account for this sign-in yet; an invite is needed",
+            Refusal::InviteRequired => "no Burrow account for this sign-in yet; an invite is needed",
             Refusal::AccountDisabled => "this account is disabled",
             Refusal::PendingApproval => "this account is waiting for an admin to approve it",
         }
@@ -365,7 +365,7 @@ impl Provider {
     }
 }
 
-/// Find, link, claim or create the Harness account for a verified Google identity.
+/// Find, link, claim or create the Burrow account for a verified Google identity.
 pub async fn resolve_user(
     db: &PgPool,
     id: &Identity,
@@ -375,7 +375,7 @@ pub async fn resolve_user(
     resolve_user_for(db, Provider::Google, id, invite, settings).await
 }
 
-/// Find, link, claim or create the Harness account for a verified identity.
+/// Find, link, claim or create the Burrow account for a verified identity.
 pub async fn resolve_user_for(
     db: &PgPool,
     provider: Provider,

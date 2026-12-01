@@ -24,7 +24,7 @@ function serverOrigin(value) {
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
       || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) {
-    throw new Error('Use an HTTPS Harness origin, or HTTP on localhost.');
+    throw new Error('Use an HTTPS Burrow origin, or HTTP on localhost.');
   }
   return url.origin;
 }
@@ -44,7 +44,7 @@ function validatePairing(value) {
   const expiresAt = new Date(value.expires_at).getTime();
   if (!UUID.test(meetingId) || !TOKEN.test(token) || !Number.isFinite(expiresAt)
       || expiresAt <= Date.now() || expiresAt > Date.now() + 8 * 60 * 60 * 1000 + 60_000) {
-    throw new Error('Pairing is invalid or expired. Start again in Harness.');
+    throw new Error('Pairing is invalid or expired. Start again in Burrow.');
   }
   return { server: origin, meeting_id: meetingId, capture_token: token, expires_at: new Date(expiresAt).toISOString() };
 }
@@ -123,14 +123,14 @@ async function post(config, path, body) {
     if (!response.ok) {
       const error = new Error(response.status === 401 || response.status === 403
         ? 'Access denied, or capture stopped/expired. Check Harness/Access sign-in and pair again.'
-        : `Harness rejected the request (HTTP ${response.status}).`);
+        : `Burrow rejected the request (HTTP ${response.status}).`);
       error.code = response.status === 401 || response.status === 403 ? 'revoked' : 'http';
       throw error;
     }
     return await response.json();
   } catch (error) {
     if (error.code === 'revoked' || error.code === 'http') throw error;
-    const wrapped = new Error('Cannot reach Harness. Check the server URL, network, and Cloudflare Access session.');
+    const wrapped = new Error('Cannot reach Burrow. Check the server URL, network, and Cloudflare Access session.');
     wrapped.code = 'network';
     throw wrapped;
   } finally {
@@ -140,7 +140,7 @@ async function post(config, path, body) {
 
 async function start(tabId) {
   const config = await pairing();
-  if (!config) throw new Error('Pair with Harness first.');
+  if (!config) throw new Error('Pair with Burrow first.');
   const tab = await chrome.tabs.get(tabId);
   const url = meetUrl(tab.url);
   const session = { tabId, meetUrl: url, sessionId: crypto.randomUUID(), pairingId: config.pairingId };

@@ -1,6 +1,6 @@
 # Project chat collaboration
 
-Project owners can grant an existing, active Harness account access by email.
+Project owners can grant an existing, active Burrow account access by email.
 Each member has one visibility choice:
 
 - `all`: every current and future chat in the project; the member can also create chats there.
@@ -54,10 +54,10 @@ tokens as they arrive. Private resources retain their existing tenant policies.
 ## CLI
 
 ```text
-harness-cli projects members PROJECT_ID
-harness-cli projects share PROJECT_ID person@example.com --all
-harness-cli projects share PROJECT_ID person@example.com --chat CHAT_ID --chat ANOTHER_CHAT_ID
-harness-cli projects unshare PROJECT_ID MEMBER_USER_ID
+burrow projects members PROJECT_ID
+burrow projects share PROJECT_ID person@example.com --all
+burrow projects share PROJECT_ID person@example.com --chat CHAT_ID --chat ANOTHER_CHAT_ID
+burrow projects unshare PROJECT_ID MEMBER_USER_ID
 ```
 
 The real PostgreSQL regression `project_sharing::tests` covers unrelated-account

@@ -82,7 +82,7 @@ export function openMcp({ user, onAttach, initial = 'Input requests' } = {}) {
   function render() {
     content.replaceChildren();
     if (current === 'Files') {
-      const input = h('input', { type: 'file', 'aria-label': 'Import file into Harness' });
+      const input = h('input', { type: 'file', 'aria-label': 'Import file into Burrow' });
       input.addEventListener('change', () => s.work(async () => {
         const file = input.files[0]; if (!file) return;
         input.disabled = true;

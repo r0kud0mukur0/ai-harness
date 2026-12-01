@@ -74,7 +74,7 @@ impl Count {
 pub struct Report {
     pub dry_run: bool,
     pub counts: BTreeMap<&'static str, Count>,
-    /// Per user: source vs Harness counts after the import (same transaction).
+    /// Per user: source vs Burrow counts after the import (same transaction).
     pub verification: Vec<Value>,
     pub users: Vec<Value>,
     pub notes: Vec<String>,
@@ -211,7 +211,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
     if !src.exists("chat").await? || !src.exists("user").await? {
         bail!("the source does not look like an OpenWebUI database (no user/chat tables)");
     }
-    let target_url = std::env::var("DATABASE_URL").context("DATABASE_URL (the Harness database) is required")?;
+    let target_url = std::env::var("DATABASE_URL").context("DATABASE_URL (the Burrow database) is required")?;
     let target = db::connect(&target_url).await?;
 
     let mut report = Report { dry_run, ..Default::default() };
@@ -255,7 +255,7 @@ fn map_model(map: &HashMap<String, String>, id: Option<&str>) -> String {
     }
 }
 
-/// Split OpenWebUI model params into (system prompt, Harness params, dropped keys).
+/// Split OpenWebUI model params into (system prompt, Burrow params, dropped keys).
 fn split_params(p: &Value) -> (Option<String>, Value, Vec<String>) {
     let mut system = None;
     let mut keep = Map::new();
@@ -322,7 +322,7 @@ async fn import(src: &Source, tx: &mut Transaction<'static, Postgres>, map: &Has
                 // Never touch an existing account's role or password; only add the links.
                 let conflict = matches!((&gsub, &sub), (Some(a), Some(b)) if a != b);
                 if conflict {
-                    r.notes.push(format!("{email}: Harness account is linked to a different Google account; Google link left as is"));
+                    r.notes.push(format!("{email}: Burrow account is linked to a different Google account; Google link left as is"));
                 }
                 sqlx::query(
                     "UPDATE users SET legacy_id = COALESCE(legacy_id, $2),
@@ -486,7 +486,7 @@ async fn import(src: &Source, tx: &mut Transaction<'static, Postgres>, map: &Has
     for m in &models {
         let legacy = s(m, "id").unwrap_or_default().to_string();
         if s(m, "base_model_id").is_none_or(str::is_empty) {
-            // A bare provider model entry (Gemini/Groq id); Harness has its own four aliases.
+            // A bare provider model entry (Gemini/Groq id); Burrow has its own four aliases.
             r.c("presets").skip("provider model entry, not a preset");
             continue;
         }
@@ -556,7 +556,7 @@ async fn import(src: &Source, tx: &mut Transaction<'static, Postgres>, map: &Has
             .await?
             && taken.as_deref() != Some(legacy.as_str())
         {
-            r.notes.push(format!("prompt /{command} already exists in Harness; imported as /{command}-owui"));
+            r.notes.push(format!("prompt /{command} already exists in Burrow; imported as /{command}-owui"));
             command = format!("{command}-owui");
         }
         let title = s(p, "name").or(s(p, "title")).unwrap_or(&command).to_string();
@@ -769,7 +769,7 @@ async fn import(src: &Source, tx: &mut Transaction<'static, Postgres>, map: &Has
         .await?;
         r.c("conversations").wrote(created);
         if s(c, "share_id").is_some_and(|x| !x.is_empty()) {
-            r.notes.push(format!("chat {legacy} had an OpenWebUI share link; share it again in Harness"));
+            r.notes.push(format!("chat {legacy} had an OpenWebUI share link; share it again in Burrow"));
         }
 
         // Insert parents before children.
@@ -879,7 +879,7 @@ async fn import(src: &Source, tx: &mut Transaction<'static, Postgres>, map: &Has
         }
     }
 
-    // ---------- items without a Harness home yet ----------
+    // ---------- items without a Burrow home yet ----------
     for (table, kind) in [("skill", "skill"), ("memory", "memory"), ("knowledge", "knowledge"), ("file", "file"), ("note", "note")] {
         let rows = src.rows(table).await?;
         let key: &'static str = match kind {
@@ -925,7 +925,7 @@ async fn import(src: &Source, tx: &mut Transaction<'static, Postgres>, map: &Has
     Ok(())
 }
 
-/// Compare per-user counts in the source with what Harness now holds under the same legacy ids.
+/// Compare per-user counts in the source with what Burrow now holds under the same legacy ids.
 async fn verify(src: &Source, tx: &mut Transaction<'static, Postgres>, r: &mut Report) -> anyhow::Result<()> {
     let mut ok = true;
     for (key, c) in &r.counts {

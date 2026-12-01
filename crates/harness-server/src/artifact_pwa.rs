@@ -55,8 +55,8 @@ pub async fn shell(State(st): State<AppState>, Path(_id): Path<Uuid>) -> ApiResu
 pub async fn manifest(Path(id): Path<Uuid>) -> impl IntoResponse {
     let start = format!("/artifact-app/{id}");
     ([(header::CONTENT_TYPE,"application/manifest+json"),(header::CACHE_CONTROL,"no-store"),(header::X_CONTENT_TYPE_OPTIONS,"nosniff")],json!({
-        "id":start,"start_url":start,"scope":"/artifact-app/","name":"Harness artifact","short_name":"Artifact",
-        "description":"A private Harness artifact. Sign in and connect to view or edit.","display":"standalone",
+        "id":start,"start_url":start,"scope":"/artifact-app/","name":"Burrow artifact","short_name":"Artifact",
+        "description":"A private Burrow artifact. Sign in and connect to view or edit.","display":"standalone",
         "background_color":"#fafafd","theme_color":"#4338ca",
         "icons":[{"src":"/artifact-icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/artifact-icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]
     }).to_string())

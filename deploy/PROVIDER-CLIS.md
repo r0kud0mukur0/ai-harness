@@ -2,7 +2,7 @@
 
 
 
-`harness-provider` is a terminal launcher for the unmodified official Claude Code and Codex CLIs. It does not turn their subscription credentials into Harness API credentials or merge their conversations into Harness chats.
+`harness-provider` is a terminal launcher for the unmodified official Claude Code and Codex CLIs. It does not turn their subscription credentials into Burrow API credentials or merge their conversations into Burrow chats.
 
 
 
@@ -10,7 +10,7 @@ Install tmux and the official CLIs as the runtime user. The owner runtime was va
 
 
 
-From a project's Harness Terminal panel, choose Claude Code or Codex. Each uses a separate persistent tmux session per project directory. Closing the panel detaches the terminal; re-opening the same provider resumes its session. CLI transcripts remain in that provider's own storage. If the CLI exits, the next launch starts it again; use the provider's resume command to select older conversations.
+From a project's Burrow Terminal panel, choose Claude Code or Codex. Each uses a separate persistent tmux session per project directory. Closing the panel detaches the terminal; re-opening the same provider resumes its session. CLI transcripts remain in that provider's own storage. If the CLI exits, the next launch starts it again; use the provider's resume command to select older conversations.
 
 
 
@@ -52,7 +52,7 @@ Automatic idle shutdown leaves the runtime running while a provider tmux session
 
 Project terminals launched with `harness-provider` expose the `delegate_agent`
 
-MCP tool to both official CLIs. Harness project chats expose the same tool to
+MCP tool to both official CLIs. Burrow project chats expose the same tool to
 
 its local model. Choose `provider: claude`, `codex`, or `deepseek`, and supply a
 
@@ -78,7 +78,7 @@ One delegated worker runs at a time per runtime. Official CLI account limits
 still apply; missing sign-in is reported as an error. A normal terminal session
 is independent of these short-lived delegated workers.
 
-Set `HARNESS_PROVIDER_BRIDGE_URL` to the HTTPS Harness endpoint ending in
+Set `HARNESS_PROVIDER_BRIDGE_URL` to the HTTPS Burrow endpoint ending in
 `/v1/provider-bridge/completions`. For a tunnel-gated server, also set
 `HARNESS_PROVIDER_BRIDGE_UPSTREAM` to the API container's own LAN TLS listener
 (for example `127.0.0.1:8443`) and include `127.0.0.1/32` in `HARNESS_LAN_NETS`.

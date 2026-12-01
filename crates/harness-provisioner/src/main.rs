@@ -14,7 +14,7 @@ use harness_provisioner::pve::{Form, PveClient};
 use harness_provisioner::{Provisioner, SandboxSpec, pki};
 
 #[derive(Parser)]
-#[command(name = "harness-provisioner", version, about = "Harness per-user Proxmox sandboxes")]
+#[command(name = "harness-provisioner", version, about = "Burrow per-user Proxmox sandboxes")]
 struct Cli {
     #[arg(long, short, default_value = "/opt/ai-harness/provisioner.toml")]
     config: PathBuf,
@@ -307,7 +307,7 @@ fn pki_init(public_dir: &Path, secret_dir: &Path, ips: &[IpAddr]) -> Result<()> 
     std::fs::create_dir_all(secret_dir)?;
     // Keys are written 0600; the directory's own mode is left alone because
     // other services may share it.
-    let ca = pki::generate_ca("Harness sandbox CA")?;
+    let ca = pki::generate_ca("Burrow sandbox CA")?;
     let issuer = pki::Issuer::from_pem(&ca.cert_pem, &ca.key_pem)?;
     let srv = issuer.issue_server(ips, &[], 825)?;
     write_file(&files[0], &ca.cert_pem, 0o644)?;

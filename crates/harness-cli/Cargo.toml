@@ -3,10 +3,10 @@ name = "harness-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Command-line client for Harness: chat, conversations, invites"
+description = "Command-line client for Burrow: chat, conversations, invites"
 
 [[bin]]
-name = "harness-cli"
+name = "burrow"
 path = "src/main.rs"
 
 [dependencies]

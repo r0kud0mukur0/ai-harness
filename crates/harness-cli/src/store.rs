@@ -38,10 +38,10 @@ pub struct Config {
     pub email: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    /// Conversation `harness-cli chat -c` continues.
+    /// Conversation `burrow chat -c` continues.
     #[serde(default)]
     pub last_conversation: Option<String>,
-    /// `harness-cli agent -c`: "<server>|<folder>" -> agent conversation id.
+    /// `burrow agent -c`: "<server>|<folder>" -> agent conversation id.
     #[serde(default)]
     pub agent_sessions: BTreeMap<String, String>,
 }

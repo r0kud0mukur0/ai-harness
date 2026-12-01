@@ -346,7 +346,7 @@ pub fn definitions(s: &AgentSession) -> Vec<Value> {
 
 pub fn system_prompt(s: &AgentSession) -> String {
     format!(
-        "You are Harness, a coding agent working on the user's computer \"{host}\" ({os}) in the directory {cwd}. \
+        "You are Burrow, a coding agent working on the user's computer \"{host}\" ({os}) in the directory {cwd}. \
          Use the tools to inspect and change files and to run commands there; the user may be watching from their \
          phone. Read before you edit, keep changes focused, run the project's tests when it makes sense, and say \
          briefly what you did. Commands run with {shell}. Writes and commands may need the user's approval: if one \

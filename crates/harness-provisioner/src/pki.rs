@@ -36,7 +36,7 @@ fn validity(p: &mut CertificateParams, days: i64) {
 
 fn dn(cn: &str) -> DistinguishedName {
     let mut d = DistinguishedName::new();
-    d.push(DnType::OrganizationName, "Harness sandboxes");
+    d.push(DnType::OrganizationName, "Burrow sandboxes");
     d.push(DnType::CommonName, cn);
     d
 }

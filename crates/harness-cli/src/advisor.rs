@@ -25,7 +25,7 @@ pub enum Advisor {
         /// Turn the advisor off.
         #[arg(long)]
         disable: bool,
-        /// Advisor model id (must be one of `harness-cli advisor models`).
+        /// Advisor model id (must be one of `burrow advisor models`).
         #[arg(long, conflicts_with = "clear_model")]
         model: Option<String>,
         /// Clear the chosen model.
@@ -42,7 +42,7 @@ pub enum Advisor {
     Models,
     /// Ask the advisor for a bounded second opinion on a message.
     Review {
-        /// Message id (see the ids in `harness-cli advisor list` responses).
+        /// Message id (see the ids in `burrow advisor list` responses).
         message_id: String,
     },
     /// List past reviews (optionally for one message or conversation).
@@ -146,7 +146,7 @@ pub async fn run(c: &Client, command: Advisor, machine: bool) -> anyhow::Result<
                 println!("{}{id}", if id == current { "* " } else { "  " });
             }
             if r["enabled"].as_bool() != Some(true) {
-                eprintln!("{DIM}(advisor is off: harness-cli advisor configure --enable --model ID){RESET}");
+                eprintln!("{DIM}(advisor is off: burrow advisor configure --enable --model ID){RESET}");
             }
         }
         Advisor::Review { message_id } => {

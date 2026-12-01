@@ -21,7 +21,7 @@ function origin(value) {
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
       || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) {
-    throw new Error('Use an HTTPS Harness origin, or HTTP on localhost.');
+    throw new Error('Use an HTTPS Burrow origin, or HTTP on localhost.');
   }
   return url.origin;
 }
@@ -64,7 +64,7 @@ $('pair').addEventListener('click', async () => {
   $('pair').disabled = true;
   try {
     const granted = await chrome.permissions.request({ origins: [`${config.server}/*`] });
-    if (!granted) throw new Error('Harness origin access was not granted.');
+    if (!granted) throw new Error('Burrow origin access was not granted.');
     await send({ type: 'pair', config });
     $('pairing-json').value = '';
     fields.capture_token.value = '';
@@ -92,14 +92,14 @@ $('stop').addEventListener('click', async () => {
   try {
     await send({ type: 'stop' });
     show('Stopped and local pairing cleared.', true);
-  } catch (error) { show(`${error.message} Local pairing was cleared; use Harness Stop/revoke if the server was unreachable.`); }
+  } catch (error) { show(`${error.message} Local pairing was cleared; use Burrow Stop/revoke if the server was unreachable.`); }
   $('pairing-json').value = '';
   fields.capture_token.value = '';
   await refresh();
 });
 
 $('unpair').addEventListener('click', async () => {
-  try { await send({ type: 'unpair' }); show('Local pairing cleared. This does not replace Stop/revoke in Harness.', true); }
+  try { await send({ type: 'unpair' }); show('Local pairing cleared. This does not replace Stop/revoke in Burrow.', true); }
   catch (error) { show(error.message); }
   await refresh();
 });

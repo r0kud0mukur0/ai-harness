@@ -3,7 +3,7 @@ name = "sandboxd"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "In-sandbox daemon: dials out to the Harness control plane over mTLS and serves exec/PTY/file RPCs"
+description = "In-sandbox daemon: dials out to the Burrow control plane over mTLS and serves exec/PTY/file RPCs"
 
 [dependencies]
 anyhow = "1"

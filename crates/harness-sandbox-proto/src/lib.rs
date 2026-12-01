@@ -1,4 +1,4 @@
-//! Wire protocol between the Harness control plane (on the AI VM) and
+//! Wire protocol between the Burrow control plane (on the AI VM) and
 //! `sandboxd`, the daemon baked into every per-user sandbox.
 //!
 //! Transport: `sandboxd` dials **out** to the control endpoint over TLS with

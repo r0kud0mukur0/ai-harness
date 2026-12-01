@@ -1,7 +1,7 @@
-# Harness web UI
+# Burrow web UI
 
-A small, dependency-free chat client for Harness. It is plain HTML, CSS and
-ES modules, served as static files by the Harness Rust server on the same origin
+A small, dependency-free chat client for Burrow. It is plain HTML, CSS and
+ES modules, served as static files by the Burrow Rust server on the same origin
 as the API. There is no build step, no npm install and no CDN.
 
 ## Files

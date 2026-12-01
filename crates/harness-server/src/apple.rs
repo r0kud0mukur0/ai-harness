@@ -3,7 +3,7 @@
 //! The iOS app runs Apple's own sign-in sheet and sends the resulting identity
 //! token here. The server checks the token against Apple's published keys, the
 //! app's bundle ID (audience) and the nonce the app generated, then finds or
-//! creates the Harness account exactly like Google sign-in does.
+//! creates the Burrow account exactly like Google sign-in does.
 //!
 //! When a Sign in with Apple key is configured, the server also trades the
 //! one-time authorization code for a refresh token and keeps it sealed, so that

@@ -206,7 +206,7 @@ pub async fn apple_sign_in(State(st): State<AppState>, Json(b): Json<AppleSignIn
     }
     let Some(identity) = crate::apple::identity(&verified, b.name.as_deref()) else {
         return Err(ApiError::BadRequest(
-            "Apple didn't share an email for this account. Remove Harness under Settings › Apple Account › Sign in with Apple, then try again.".into(),
+            "Apple didn't share an email for this account. Remove Burrow under Settings › Apple Account › Sign in with Apple, then try again.".into(),
         ));
     };
     let settings = settings::auth(&st.db).await?;
@@ -219,7 +219,7 @@ pub async fn apple_sign_in(State(st): State<AppState>, Json(b): Json<AppleSignIn
             tracing::info!(email = %identity.email, reason = refusal.code(), "Apple sign-in refused");
             return Err(match refusal {
                 oidc::Refusal::InviteRequired => ApiError::Forbidden(
-                    "There's no Harness account for this Apple ID yet. Ask your server's admin to create one for you.".into(),
+                    "There's no Burrow account for this Apple ID yet. Ask your server's admin to create one for you.".into(),
                 ),
                 other => ApiError::Forbidden(other.description().into()),
             });

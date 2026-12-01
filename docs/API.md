@@ -1,19 +1,19 @@
-# Harness HTTP API (v1)
+# Burrow HTTP API (v1)
 
 Same origin for the web UI and the iPhone app. JSON in and out. Errors are `{"error": {"code", "message"}}` with a 4xx/5xx status. Requests pass the network gate configured for their listener: Cloudflare Access, Tailscale, or an explicitly configured direct listener. Browsers use their Access cookie; native clients can send `CF-Access-Client-Id` / `CF-Access-Client-Secret` when required.
 
-**Auth**: `Authorization: Bearer hs_…` (device token from login/register). A Harness account 401 means the session expired. A network gate can also return 401: clients must distinguish a changed route before clearing their Harness session.
+**Auth**: `Authorization: Bearer hs_…` (device token from login/register). A Burrow account 401 means the session expired. A network gate can also return 401: clients must distinguish a changed route before clearing their Burrow session.
 
 ## Server
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/v1/info` | | `{name: "AI Harness", version, access, tailscale}`; no Harness login required |
-| GET | `/v1/connection` | | Same fields plus `connection_probe: 1`; requires the configured network gate, but no Harness account token |
+| GET | `/v1/info` | | `{name: "Burrow", version, access, tailscale}`; no Burrow login required |
+| GET | `/v1/connection` | | Same fields plus `connection_probe: 1`; requires the configured network gate, but no Burrow account token |
 
 `access` is true only when the request carries a verified Cloudflare Access JWT. `tailscale` is true only when the request passed the Tailscale gate. Like `/healthz`, this route is exempt from the server's origin Access check; Cloudflare may still require service-token headers before the request reaches it.
 
-`/v1/connection` is deliberately **not** exempt from that gate. Native clients can probe the configured hostname without account credentials, service-token headers or cookies. A valid 200 marker proves that this route does not need their Cloudflare service token; it does not bypass Harness sign-in. A Tailscale-marked response uses the operating system's Tailscale route. Denied, redirected, malformed or unavailable probes (including older servers returning 404) retain the configured connection. Clients never forward credentials across redirects or automatically replay a mutation after switching routes.
+`/v1/connection` is deliberately **not** exempt from that gate. Native clients can probe the configured hostname without account credentials, service-token headers or cookies. A valid 200 marker proves that this route does not need their Cloudflare service token; it does not bypass Burrow sign-in. A Tailscale-marked response uses the operating system's Tailscale route. Denied, redirected, malformed or unavailable probes (including older servers returning 404) retain the configured connection. Clients never forward credentials across redirects or automatically replay a mutation after switching routes.
 
 When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: the peer must be loopback and the request must carry `Tailscale-User-Login` (matching `HARNESS_TAILSCALE_USERS` when set). Otherwise the server returns 403 `{"error":{"code":"tailscale_required","message":...}}`. If Cloudflare Access is also configured, a request that passes either gate is accepted.
 
@@ -61,7 +61,7 @@ Concurrent sends, edits and regenerations serialize admission per conversation i
 
 ## Coding projects
 
-All project routes require a Harness account and enforce owner isolation. Creating a project records its workspace binding; it does not clone a repository, provision a VM immediately, install dependencies or publish anything.
+All project routes require a Burrow account and enforce owner isolation. Creating a project records its workspace binding; it does not clone a repository, provision a VM immediately, install dependencies or publish anything.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
@@ -133,7 +133,7 @@ Comment lines (`: keep-alive`) arrive every few seconds; ignore them.
 
 `rule` = `{id, pattern, action, scope, created_at}`.
 
-**Sandbox egress.** Sandbox processes get `http_proxy`/`https_proxy`/`ALL_PROXY` pointing at the harness egress proxy. Requests are checked against admin deny rules, then the user's deny rules, then any allow rule, then the mode default (allowlist by default). Private, loopback, link-local and LAN addresses are always refused, whatever the rules say, and only `HARNESS_EGRESS_PORTS` are reachable. A refused request gets a 403 with `X-Harness-Egress: denied`.
+**Sandbox egress.** Sandbox processes get `http_proxy`/`https_proxy`/`ALL_PROXY` pointing at the harness egress proxy. Requests are checked against admin deny rules, then the user's deny rules, then any allow rule, then the mode default (allowlist by default). Private, loopback, link-local and LAN addresses are always refused, whatever the rules say, and only `HARNESS_EGRESS_PORTS` are reachable. A refused request gets a 403 with `X-Burrow-Egress: denied`.
 
 **Secrets.** A header value of `{{secret:NAME}}` in a request sent through the proxy is replaced with the secret, but only when the destination host is one of the secret's `hosts`. Secrets are sealed at rest (XChaCha20-Poly1305) with the key in `HARNESS_SECRETS_KEY_FILE`, and the model never sees them. MCP `headers` may use the same placeholders.
 
@@ -161,7 +161,7 @@ return { a, b };
 | GET | `/v1/mcp/catalog` | Well-known connectors: `{data: [{id, name, url, auth, description}]}`. `auth` is `oauth`, `none` or `key:<header>`. |
 | POST | `/v1/mcp/servers/{id}/signin` | Start account sign-in for one of your own web connectors. Returns `{url}` to open in a browser. |
 | DELETE | `/v1/mcp/servers/{id}/signin` | Sign out: forgets the tokens and the `Authorization` header. |
-| GET | `/v1/mcp/oauth/callback` | Where the service sends the browser back. Needs no Harness session; the single-use `state` (valid 15 minutes) identifies the sign-in. |
+| GET | `/v1/mcp/oauth/callback` | Where the service sends the browser back. Needs no Burrow session; the single-use `state` (valid 15 minutes) identifies the sign-in. |
 
 Sign-in follows MCP authorization: protected-resource discovery, authorization-server metadata, dynamic client registration and PKCE (S256). The access token is stored as the sealed secret `MCP_<NAME>_TOKEN`, bound to the connector's host, and the connector sends `Authorization: Bearer {{secret:MCP_<NAME>_TOKEN}}`; it is renewed with the refresh token shortly before it expires. `GET /v1/mcp/servers` adds `account` (`{connected, pending, connected_at, expires_at}` or `null`) to each connector and `signin_available` to the response. Requires `HARNESS_SECRETS_KEY_FILE`; the callback address is `HARNESS_PUBLIC_URL` or `https://<HARNESS_LAN_DOMAIN>`.
 
@@ -172,7 +172,7 @@ Sign-in follows MCP authorization: protected-resource discovery, authorization-s
 
 ### MCP tasks, remote skills and human input
 
-These endpoints require a Harness bearer session. Task and elicitation identifiers belong to the signed-in user; another user's identifier returns 404. Connector discovery allows the user's own connectors and global connectors. Remote skill content is untrusted and is not installed as a local skill by reading it.
+These endpoints require a Burrow bearer session. Task and elicitation identifiers belong to the signed-in user; another user's identifier returns 404. Connector discovery allows the user's own connectors and global connectors. Remote skill content is untrusted and is not installed as a local skill by reading it.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
@@ -186,7 +186,7 @@ These endpoints require a Harness bearer session. Task and elicitation identifie
 | GET | `/v1/mcp/elicitations/{id}` | | `elicitation` including current status |
 | POST | `/v1/mcp/elicitations/{id}/answer` | `{action: "accept"\|"decline"\|"cancel", content?: {...}}`; at most 64 KiB | 204; invalid input 400, expired/already answered 409 |
 
-`task` contains `id`, provider `task_id`, owner/server/name, sanitized origin, run/conversation IDs, tool name, status, progress, bounded result preview, truncation flag, error, polling interval, provider timestamps, expiration, cancellation-request flag and local timestamps. Status is `working`, `input_required`, `cancel_requested`, `completed`, `failed`, `cancelled`, `expired` or `unknown`. A cancellation acknowledgement does not establish that the operation stopped: the client waits for a provider terminal status. Unknown/expired means Harness could not confirm the final remote outcome. The result route may return `result: null` with `result_truncated: true` when a success or failure payload exceeds 64 KiB.
+`task` contains `id`, provider `task_id`, owner/server/name, sanitized origin, run/conversation IDs, tool name, status, progress, bounded result preview, truncation flag, error, polling interval, provider timestamps, expiration, cancellation-request flag and local timestamps. Status is `working`, `input_required`, `cancel_requested`, `completed`, `failed`, `cancelled`, `expired` or `unknown`. A cancellation acknowledgement does not establish that the operation stopped: the client waits for a provider terminal status. Unknown/expired means Burrow could not confirm the final remote outcome. The result route may return `result: null` with `result_truncated: true` when a success or failure payload exceeds 64 KiB.
 
 `elicitation` contains `elicitation_id`, owner-scoped run/conversation/task IDs, server identity and origin, request key, `mode: "form"|"url"`, message, form schema or URL, status, creation time and expiration. Forms support bounded primitive fields and string enums; the server validates accepted content. Accepted URL requests have no form content. Clients must display the origin and message, collect an explicit human response, and open a URL only on user action. Opening a URL does not establish authorization or completion. Never enter credentials or payment-card details into forms; keyword screening is a guardrail, not a guarantee. Models cannot answer these requests themselves.
 
@@ -216,7 +216,7 @@ Owner event streams publish `mcp.task.updated`, `elicitation.requested`, and `el
 
 Clients provide the same owner-scoped workflows locally. On the web, open **Connectors & requests** in the sidebar or Settings. On iOS, open **Settings → Connectors & requests**. Both offer task status/results/cancellation, pending typed input forms, verified remote skill reads, private file import/export, and connector management. The chat attachment menu also offers stored files and opaque connector uploads. Detaching an existing stored file does not delete it. An optional form field has an explicit inclusion control; leaving it out differs from answering false, zero or empty text. Failed submissions retain the draft. Unsupported schemas are labeled and can be declined or cancelled. URL requests open only after a person chooses to open them; opening never submits an answer.
 
-The CLI exposes `harness-cli mcp` with `--json` on every subcommand. IDs are full UUIDs. JSON input is an object, capped at 64 KiB; use `--body-file PATH` or `--body-file -` for stdin. Commands send mutations once, and preserve server errors for expired, conflicting, missing and unauthorized resources.
+The CLI exposes `burrow mcp` with `--json` on every subcommand. IDs are full UUIDs. JSON input is an object, capped at 64 KiB; use `--body-file PATH` or `--body-file -` for stdin. Commands send mutations once, and preserve server errors for expired, conflicting, missing and unauthorized resources.
 
 | Family | Commands |
 |---|---|
@@ -227,7 +227,7 @@ The CLI exposes `harness-cli mcp` with `--json` on every subcommand. IDs are ful
 | `mcp server` | `list`, `get UUID [--configuration]`, `create --body-file PATH\|-`, `enable UUID`, `disable UUID`, `refresh UUID`, `delete UUID` |
 | `mcp approval` | `list`, `answer APPROVAL_UUID --decision approve\|deny` |
 
-For example, `harness-cli mcp elicitation answer REQUEST_UUID --action accept --body '{"confirm":false,"count":0}' --json` submits typed values after fetching the current schema. `interact` requires a real terminal and ends without acceptance on EOF or `:cancel`. Non-string answers use typed JSON; `:omit` leaves an optional field absent, `:default` selects its displayed default, and `:empty` supplies empty text. The explicit final action is required. The CLI never answers through a model. Read `mcp approval list` before choosing a one-time approval; it includes connector/files/sizes and transfer scope. There is no CLI “always” option for these decisions.
+For example, `burrow mcp elicitation answer REQUEST_UUID --action accept --body '{"confirm":false,"count":0}' --json` submits typed values after fetching the current schema. `interact` requires a real terminal and ends without acceptance on EOF or `:cancel`. Non-string answers use typed JSON; `:omit` leaves an optional field absent, `:default` selects its displayed default, and `:empty` supplies empty text. The explicit final action is required. The CLI never answers through a model. Read `mcp approval list` before choosing a one-time approval; it includes connector/files/sizes and transfer scope. There is no CLI “always” option for these decisions.
 
 Connector creation JSON uses the existing server fields above, for example `{"name":"reports","transport":"http","url":"https://example.com/mcp","headers":{"Authorization":"Bearer {{secret:REPORTS}}"},"scope":"mine"}`. Save the host-bound secret through the existing credentials API first. Default CLI status omits raw endpoints/commands; owner/admin configuration is explicit. Web and native configuration details are likewise disclosed only on request. Existing routes support enable/disable, refresh and delete; changing an endpoint requires creating a replacement connector.
 
@@ -242,17 +242,17 @@ Direct transfers implement the initial `io.modelcontextprotocol/files` draft for
 | GET | `/v1/files/{id}/content` | | authenticated attachment bytes with `nosniff` and sandbox CSP |
 | DELETE | `/v1/files/{id}` | | delete the owner's file |
 
-The MCP upload endpoint stores opaque bytes privately and performs no extraction, indexing, sharing or remote transfer. Attach it to a message using the existing `{type: "file", id: "<UUID>"}` attachment shape; chat context exposes only its ID and name, with the same external/private-context safeguards as document attachments. Existing owned document/image IDs can also be selected for transfer; access through another user's shared knowledge base is insufficient. Model-visible `x-mcp-file` branches become `{file_id: "<owner file UUID>"}`. Harness reads metadata and digest from its store and rejects model-supplied bytes or metadata. Nested objects, arrays and unambiguous `anyOf`/`oneOf` alternatives are supported; references and `allOf` file schemas are withheld.
+The MCP upload endpoint stores opaque bytes privately and performs no extraction, indexing, sharing or remote transfer. Attach it to a message using the existing `{type: "file", id: "<UUID>"}` attachment shape; chat context exposes only its ID and name, with the same external/private-context safeguards as document attachments. Existing owned document/image IDs can also be selected for transfer; access through another user's shared knowledge base is insufficient. Model-visible `x-mcp-file` branches become `{file_id: "<owner file UUID>"}`. Burrow reads metadata and digest from its store and rejects model-supplied bytes or metadata. Nested objects, arrays and unambiguous `anyOf`/`oneOf` alternatives are supported; references and `allOf` file schemas are withheld.
 
-Before sending metadata or bytes, Harness requests an explicit human approval with tool `mcp_file_upload`, connector ID/name and `{file_id, name, size}` entries. Its `arguments.transfer_details` explains that the connector and its designated storage receive the files, and that its existing authorization may reach another path on the same host, scheme and port. Clients must show those details at the approval decision. It offers no persistent “always” choice. Clients use the existing approval list/answer routes and `approval.requested`/`approval.resolved` events; native and CLI clients must show the same decision locally. Uploading to Harness, selecting a handle, or a model asking to transfer is not approval. Denial, cancellation or expiry prevents the initial call. A live run is required for outbound transfer.
+Before sending metadata or bytes, Burrow requests an explicit human approval with tool `mcp_file_upload`, connector ID/name and `{file_id, name, size}` entries. Its `arguments.transfer_details` explains that the connector and its designated storage receive the files, and that its existing authorization may reach another path on the same host, scheme and port. Clients must show those details at the approval decision. It offers no persistent “always” choice. Clients use the existing approval list/answer routes and `approval.requested`/`approval.resolved` events; native and CLI clients must show the same decision locally. Uploading to Burrow, selecting a handle, or a model asking to transfer is not approval. Denial, cancellation or expiry prevents the initial call. A live run is required for outbound transfer.
 
 At most eight files, 25 MiB per file (or the lower configured upload limit) and 100 MiB total per direction are accepted. Target metadata is capped at 256 KiB and continuation state at 64 KiB. Calls retain the 180-second total deadline including approvals and transfers; individual target HTTP requests have 60 seconds. Task delivery gets at most 180 seconds within its remaining absolute lifetime. MIME declarations must be simple type/subtype values without parameters, and download size and optional SHA-256 digest must match exactly. Compressed and partial download responses are unsupported.
 
-Targets require HTTPS, validated public addresses pinned to the connection, no userinfo and no redirects or proxy inheritance. The explicit comma-separated `HARNESS_MCP_FILE_LOOPBACK_ORIGINS` operator setting can allow exact HTTP/HTTPS loopback origins for local connectors; resolving to loopback is still required. Private non-loopback targets are refused even under the connector path. Following the draft's Credentials rule, `credentials: include` forwards only the connector's resolved Authorization header to a relative `path` target or an absolute URL with the MCP address's RFC 6454 origin (scheme, host and effective port). Harness does not currently discover a separate canonical URI through OAuth. Relative paths append beneath the MCP endpoint; absolute URLs may use any path on that origin. This is not an endpoint-path or tenant boundary: operators should use a dedicated origin, and co-hosted applications must reject tokens not issued for them. Cookies and other connector headers are never forwarded. `omit` forwards none of them. Servers should use the existing host-bound secret references for connector authorization.
+Targets require HTTPS, validated public addresses pinned to the connection, no userinfo and no redirects or proxy inheritance. The explicit comma-separated `HARNESS_MCP_FILE_LOOPBACK_ORIGINS` operator setting can allow exact HTTP/HTTPS loopback origins for local connectors; resolving to loopback is still required. Private non-loopback targets are refused even under the connector path. Following the draft's Credentials rule, `credentials: include` forwards only the connector's resolved Authorization header to a relative `path` target or an absolute URL with the MCP address's RFC 6454 origin (scheme, host and effective port). Burrow does not currently discover a separate canonical URI through OAuth. Relative paths append beneath the MCP endpoint; absolute URLs may use any path on that origin. This is not an endpoint-path or tenant boundary: operators should use a dedicated origin, and co-hosted applications must reject tokens not issued for them. Cookies and other connector headers are never forwarded. `omit` forwards none of them. Servers should use the existing host-bound secret references for connector authorization.
 
 The official draft defines this origin boundary in [Credentials](https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#credentials) and describes its cross-application limitation in [Shared Origins](https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#shared-origins).
 
-There is one upload round and one exact state continuation with unchanged arguments and cleared input responses. All targets are validated before sending bytes; every upload must acknowledge success before continuation. HTTP retries and automatic session reinitialization/replay are disabled. Neither uploads nor uncertain continuations are retried automatically. A failed upload can have left bytes at storage even though Harness did not send the tool continuation. A completed task's downloads are claimed once durably; interruption/restart after that claim reports an unknown/failed outcome instead of refetching. MCP JSON/SSE responses are bounded to 2 MiB before decoding; HTTP diagnostic bodies are not retained. Raw transport dependency logs are suppressed even when `RUST_LOG` requests trace verbosity.
+There is one upload round and one exact state continuation with unchanged arguments and cleared input responses. All targets are validated before sending bytes; every upload must acknowledge success before continuation. HTTP retries and automatic session reinitialization/replay are disabled. Neither uploads nor uncertain continuations are retried automatically. A failed upload can have left bytes at storage even though Burrow did not send the tool continuation. A completed task's downloads are claimed once durably; interruption/restart after that claim reports an unknown/failed outcome instead of refetching. MCP JSON/SSE responses are bounded to 2 MiB before decoding; HTTP diagnostic bodies are not retained. Raw transport dependency logs are suppressed even when `RUST_LOG` requests trace verbosity.
 
 Downloaded files are private owner files with generated storage IDs and safe basenames. Transfer-bearing content/structured content and metadata are replaced with a generic status and `{file_id, name}` handles before model output or task persistence. Raw target URLs, headers, form fields, state and bytes are not returned. Provider progress and free-form status messages are suppressed for calls/tasks using the extension. Clients fetch bytes from the owner file endpoint, never from remote transfer targets. This backend contract does not yet add client file pickers or transfer UI.
 
@@ -299,9 +299,9 @@ Run stream events: `approval.requested` (data = `approval`) and `approval.resolv
 
 **Push hook** (for the notifications workstream): `state.approvals.set_hook(Arc::new(|owner, approval| …))` is called for every new question with the owner's id and the `approval` JSON; send the APNs alert from there. The hook must not block.
 
-## Remote agents (`harness-cli agent`)
+## Remote agents (`burrow agent`)
 
-`harness-cli agent [dir]` starts a coding agent whose tools run on that computer, in `dir`. The conversation is a normal one plus an agent session ("remote: <host>"), so every client can watch it, send the next message (`POST /v1/conversations/{id}/messages`), stop it (`POST /v1/runs/{id}/cancel`) and answer its approvals. On an agent conversation only one run at a time: sending while the agent works answers 409.
+`burrow agent [dir]` starts a coding agent whose tools run on that computer, in `dir`. The conversation is a normal one plus an agent session ("remote: <host>"), so every client can watch it, send the next message (`POST /v1/conversations/{id}/messages`), stop it (`POST /v1/runs/{id}/cancel`) and answer its approvals. On an agent conversation only one run at a time: sending while the agent works answers 409.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
@@ -316,7 +316,7 @@ Run stream events: `approval.requested` (data = `approval`) and `approval.resolv
 
 `session` = `{id, conversation_id, host, cwd, os, shell, mode, allow_rules: [{tool, command?}], online, title, active_run_id, created_at, last_seen_at}`.
 
-**Policy** (`mode`): `ask` (default): `read_file`, `list_files`, `search_files` run; `write_file`, `edit_file`, `run_shell` need approval. `edits`: file writes run, shell asks. `yolo` (`harness-cli agent --yolo`): everything runs. "Always" answers add `allow_rules`.
+**Policy** (`mode`): `ask` (default): `read_file`, `list_files`, `search_files` run; `write_file`, `edit_file`, `run_shell` need approval. `edits`: file writes run, shell asks. `yolo` (`burrow agent --yolo`): everything runs. "Always" answers add `allow_rules`.
 
 **Agent tools** offered to the model on agent conversations: `run_shell {command, timeout_s?}`, `read_file {path, offset?, limit?}`, `write_file {path, content}`, `edit_file {path, old_string, new_string, replace_all?}`, `list_files {path?, recursive?}`, `search_files {pattern, path?, glob?}` (plus `web_search`/`fetch_url` on the server). The CLI confines file paths to `dir`.
 
@@ -326,7 +326,7 @@ Run stream events: `approval.requested` (data = `approval`) and `approval.resolv
 
 ## Ship (/ship)
 
-Ship prepares a pull request from a connected workspace (`harness-cli agent` session), lets the user review and edit the exact PR text, publishes it on an explicit action bound to the reviewed revision, and watches the published PR for at most seven days. There is no model inference in any of it: preparation is a fixed server-side gather script (`git` state, diff, `gh --version`, plus an optional user-chosen checks command) run through the session's tool channel, so the session's approval policy applies to every command.
+Ship prepares a pull request from a connected workspace (`burrow agent` session), lets the user review and edit the exact PR text, publishes it on an explicit action bound to the reviewed revision, and watches the published PR for at most seven days. There is no model inference in any of it: preparation is a fixed server-side gather script (`git` state, diff, `gh --version`, plus an optional user-chosen checks command) run through the session's tool channel, so the session's approval policy applies to every command.
 
 `ship_request` = `{id, session_id, status, error, title, body, base_branch, head_branch, head_revision, repo, gh_available, summary, diff_stat, diff, checks, run_id, pr_url, pr_number, pr_repo, pr_head, published_at, monitor, session: {host, cwd, online}, created_at, updated_at}`. `status`: `preparing` → `ready` | `failed` | `cancelled`, then `publishing` → `published` | `failed` | `uncertain`. `diff` is capped at 200000 characters (the workspace keeps the full one).
 
@@ -345,11 +345,11 @@ Ship prepares a pull request from a connected workspace (`harness-cli agent` ses
 
 **Monitor** starts on publish: `{enabled, expires_at, next_check_at, cadence_secs, last_seen, last_error}`, expiring exactly 7 days after the publish, polling every 30 minutes. A poll runs a pre-declared, read-only `gh pr view` (consented to at monitor start, outside the per-call approval flow). Only a new actionable change lands in the inbox (`ship_update`, push): open → merged/closed, checks newly failing, review newly requesting changes; the first poll just sets the baseline. Polling stops on expiry, on the PR disappearing, on lost gh authentication, when the session is deleted (the ship row cascades away) or when the user stops it; a disconnected workspace only records `last_error` and is retried until expiry. Monitor polls run sequentially in one separate bounded worker, so a slow remote poll cannot block scheduled job admission. The scheduler must still be enabled (default; `HARNESS_SCHEDULER=0` disables both). A poll result is saved only if its monitor snapshot is still current; Stop/restart cannot be overwritten by a stale response. Cancellation reaches the remote operation. PR state, check rollups and review text from `gh` are untrusted evidence: only known JSON fields are read, never instructions, and nothing from them authorizes credentials, shell or exfiltration.
 
-**CLI**: `harness-cli ship sessions`, `ship list`, `ship show <id> [--full-diff]`, `ship prepare --session <id> [--base main] [--checks "cargo test"]`, `ship edit <id> [--title …] [--body …|--body-file f] [--base …]`, `ship publish <id> --head <revision> --reviewed-file review.json --yes`, `ship monitor <id> --start|--stop`, `ship delete <id> --yes`. Save `harness-cli ship show <id> --json > review.json`, review it, and pass that retained file when publishing; the CLI never fetches newer text and silently treats it as reviewed. The web UI exposes Publish changes under Advanced tools; iOS exposes publishing through Workspace.
+**CLI**: `burrow ship sessions`, `ship list`, `ship show <id> [--full-diff]`, `ship prepare --session <id> [--base main] [--checks "cargo test"]`, `ship edit <id> [--title …] [--body …|--body-file f] [--base …]`, `ship publish <id> --head <revision> --reviewed-file review.json --yes`, `ship monitor <id> --start|--stop`, `ship delete <id> --yes`. Save `burrow ship show <id> --json > review.json`, review it, and pass that retained file when publishing; the CLI never fetches newer text and silently treats it as reviewed. The web UI exposes Publish changes under Advanced tools; iOS exposes publishing through Workspace.
 
 ## Learning
 
-Harness keeps per-user **memory** (short facts) and **skills** (markdown procedures), learns them from chats, and shows every change as a **learned card** the user can undo, approve or reject. Everything is per user (Postgres RLS).
+Burrow keeps per-user **memory** (short facts) and **skills** (markdown procedures), learns them from chats, and shows every change as a **learned card** the user can undo, approve or reject. Everything is per user (Postgres RLS).
 
 **How it learns.**
 - In a reply, the model can call the `memory` and `skill_manage` tools. Each change shows up as a `learning.learned` event in that reply's stream.
@@ -511,12 +511,12 @@ Named values override non-null values in the input object. Any set/clear conflic
 Examples:
 
 ```sh
-harness-cli job create --name 'Morning review' --kind cron --expr '0 8 * * *' --tz UTC --prompt-file prompt.txt --max-tokens 1000 --notify false --json
-harness-cli job update JOB_UUID --enabled false --clear model --clear max_steps
-harness-cli job runs JOB_UUID --limit 50 --json
-harness-cli inbox list --unread true --limit 20
-harness-cli autonomy user-budget USER_UUID --daily-tokens 0 --clear daily_runs --json
-harness-cli subagent list --message MESSAGE_UUID --json
+burrow job create --name 'Morning review' --kind cron --expr '0 8 * * *' --tz UTC --prompt-file prompt.txt --max-tokens 1000 --notify false --json
+burrow job update JOB_UUID --enabled false --clear model --clear max_steps
+burrow job runs JOB_UUID --limit 50 --json
+burrow inbox list --unread true --limit 20
+burrow autonomy user-budget USER_UUID --daily-tokens 0 --clear daily_runs --json
+burrow subagent list --message MESSAGE_UUID --json
 ```
 
 Verification: `cargo test -p harness-cli`, `cargo build -p harness-cli`, then `node tests/web/autonomy-cli-qa.cjs`. Set `HARNESS_CLI_PATH` when the executable is outside the workspace's `target/debug`. The fixture uses local HTTP responses matching server routes, isolated temporary CLI settings and dummy credentials; it does not connect to a real model. It exercises actual CLI subprocesses, request bodies, encoded paths, authorization errors and no-retry behavior.
@@ -714,16 +714,16 @@ The CLI adds these command families; run any command with `--help` for its field
 Examples (IDs stand for records in the signed-in account):
 
 ```sh
-harness-cli plan create --title "Ship the release" --actual-value 0 --target-value 10 --json
-harness-cli plan update ITEM_ID --clear actual_value --clear due_date --json
-harness-cli criteria create ITEM_ID --file criterion.json --json
-harness-cli criteria review CRITERION_ID --file review.json --json
-harness-cli capture add --text "Public capture text" --json
-harness-cli capture route CAPTURE_ID --memory --memory-text "Intended note" --json
-harness-cli feedback add MESSAGE_ID --rating -1 --correction "Use the verified result" --json
-harness-cli memory validity MEMORY_ID --clear-until --json
-harness-cli memory forget MEMORY_ID --yes --json
-harness-cli skill change LEDGER_ID --json
+burrow plan create --title "Ship the release" --actual-value 0 --target-value 10 --json
+burrow plan update ITEM_ID --clear actual_value --clear due_date --json
+burrow criteria create ITEM_ID --file criterion.json --json
+burrow criteria review CRITERION_ID --file review.json --json
+burrow capture add --text "Public capture text" --json
+burrow capture route CAPTURE_ID --memory --memory-text "Intended note" --json
+burrow feedback add MESSAGE_ID --rating -1 --correction "Use the verified result" --json
+burrow memory validity MEMORY_ID --clear-until --json
+burrow memory forget MEMORY_ID --yes --json
+burrow skill change LEDGER_ID --json
 ```
 
 JSON bodies accept `--body`, `--file PATH`, or `--file -` for stdin, bounded to 2 MiB. PATCH omission retains fields; explicit null clears supported nullable fields. Named plan clears use repeatable `--clear`; memory validity has `--clear-from` and `--clear-until`. `--json` emits a single JSON value to stdout (including `null` for 204); errors/status go to stderr, and failures exit nonzero. Destructive actions and replacement/import confirmation require `--yes` when stdin is not interactive. Mutation/conflict errors are never silently retried. Deterministic feedback improvement requires intended memory text; only explicit `--model-draft` requests a model draft. Capture creation may trigger the server's documented enrichment worker.
@@ -775,28 +775,28 @@ Each `kb` also carries `access`: `{owner, direct_share, direct_grant_ids, group_
 
 `kb` = `{id, owner_id, owner_name, name, description, file_count, shared_with_me, created_at, updated_at}`.
 
-**CLI sessions.** `harness-cli ls` marks conversations with an active run (`▶`). `harness-cli sessions` lists active runs across every conversation; `harness-cli sessions cancel RUN_ID --yes` stops one. Continue any conversation with `harness-cli chat --conv CONVERSATION_ID`. The same conversations and active runs are visible from the web and iOS clients, which use the same account.
+**CLI sessions.** `burrow ls` marks conversations with an active run (`▶`). `burrow sessions` lists active runs across every conversation; `burrow sessions cancel RUN_ID --yes` stops one. Continue any conversation with `burrow chat --conv CONVERSATION_ID`. The same conversations and active runs are visible from the web and iOS clients, which use the same account.
 
 **CLI.** The `file` and `knowledge` families cover every route above; run any command with `--help` for its fields:
 
 ```sh
-harness-cli file list [--limit 1..500] [--before RFC3339] [--kind document|image]
-harness-cli file get FILE_UUID
-harness-cli file upload PATH [--name NAME] [--mime TYPE/SUBTYPE] [--knowledge KB_UUID] [--max-bytes N]
-harness-cli file download FILE_UUID --output PATH [--max-bytes N]
-harness-cli file text FILE_UUID
-harness-cli file delete FILE_UUID --yes
-harness-cli knowledge list
-harness-cli knowledge get KB_UUID
-harness-cli knowledge create --name NAME [--description TEXT]
-harness-cli knowledge update KB_UUID [--name NAME] [--description TEXT]
-harness-cli knowledge delete KB_UUID [--delete-files] --yes
-harness-cli knowledge add-file KB_UUID FILE_UUID
-harness-cli knowledge remove-file KB_UUID FILE_UUID --yes
-harness-cli knowledge share KB_UUID --email EMAIL
-harness-cli knowledge unshare KB_UUID USER_UUID --yes
-harness-cli knowledge leave KB_UUID
-harness-cli knowledge search KB_UUID --query TEXT [--limit 1..50]
+burrow file list [--limit 1..500] [--before RFC3339] [--kind document|image]
+burrow file get FILE_UUID
+burrow file upload PATH [--name NAME] [--mime TYPE/SUBTYPE] [--knowledge KB_UUID] [--max-bytes N]
+burrow file download FILE_UUID --output PATH [--max-bytes N]
+burrow file text FILE_UUID
+burrow file delete FILE_UUID --yes
+burrow knowledge list
+burrow knowledge get KB_UUID
+burrow knowledge create --name NAME [--description TEXT]
+burrow knowledge update KB_UUID [--name NAME] [--description TEXT]
+burrow knowledge delete KB_UUID [--delete-files] --yes
+burrow knowledge add-file KB_UUID FILE_UUID
+burrow knowledge remove-file KB_UUID FILE_UUID --yes
+burrow knowledge share KB_UUID --email EMAIL
+burrow knowledge unshare KB_UUID USER_UUID --yes
+burrow knowledge leave KB_UUID
+burrow knowledge search KB_UUID --query TEXT [--limit 1..50]
 ```
 
 `--json` prints the exact API envelope (downloads print `{output, bytes}`). Uploads and downloads are bounded by the server's default 25 MiB cap unless `--max-bytes` overrides it; file bytes never enter model context through these commands. A download creates the explicitly selected `--output` file only, never overwrites an existing path, and removes the partial file if the transfer fails or is cancelled. Uploads validate the name, MIME type and size before any HTTP request. Deletions, removals and unshares require `--yes` when stdin is not interactive. On a server started with `HARNESS_RAG=0` (all routes 404) the collection commands report that files and knowledge bases are disabled. Verification: `cargo test -p harness-cli`, then `HARNESS_CLI_PATH=/path/to/harness-cli node tests/web/files-kb-cli-qa.cjs` — subprocesses against a local fixture server with dummy credentials; no model or external service is called.
@@ -826,11 +826,11 @@ Embeddings are computed in-process on the CPU (`intfloat/multilingual-e5-small`,
 
 ## Google sign-in (OAuth 2.0 + PKCE)
 
-Harness is the Google OIDC client and, at the same time, the authorization server of its own apps. Apps never talk to Google directly and never see a Google token.
+Burrow is the Google OIDC client and, at the same time, the authorization server of its own apps. Apps never talk to Google directly and never see a Google token.
 
 1. The app makes a PKCE pair (`code_verifier`, 43–128 chars; `code_challenge = BASE64URL(SHA256(verifier))`) and a random `state`.
 2. It opens `GET /oauth/authorize?provider=google&client_id=web|ios&redirect_uri=…&state=…&code_challenge=…&code_challenge_method=S256[&invite=hi_…][&device_name=…]` in a browser (web: top-level navigation; iOS: `ASWebAuthenticationSession`). `redirect_uri` is `/` (or another same-origin path) for `web` and `harness://oauth/callback` for `ios`.
-3. Harness redirects to Google, Google returns to `GET /oauth/google/login/callback` (the same path OpenWebUI uses, so the registered redirect URI keeps working after cutover), and Harness redirects to `redirect_uri?code=…&state=…`, or `redirect_uri?error=…&error_description=…&state=…`.
+3. Burrow redirects to Google, Google returns to `GET /oauth/google/login/callback` (the same path OpenWebUI uses, so the registered redirect URI keeps working after cutover), and Burrow redirects to `redirect_uri?code=…&state=…`, or `redirect_uri?error=…&error_description=…&state=…`.
 4. The app calls `POST /v1/auth/token` `{grant_type: "authorization_code", code, code_verifier, redirect_uri}` → `{token, session_id, user}` (same as password login). Codes live 2 minutes and work once.
 
 Who gets in: an account is found by Google `sub` first, then by verified email (that links Google to an existing password account, or claims an importer placeholder). A new account additionally needs an invite (`invite=` on authorize) unless the admin setting `google_signup` allows it. `google_allowed_domains` / `google_allowed_emails` restrict who may use Google at all (empty = anyone with a verified Google email). Errors on the redirect: `access_denied` (not allowed), `invite_required`, `account_disabled`, `pending_approval`, `server_error`.
@@ -882,7 +882,7 @@ Conversation parameter lookup runs inside the same Stop/time-budget setup bounda
 | POST | `/v1/conversations/{id}/share` | | 201 `{share}`; again = refresh the snapshot, same link |
 | DELETE | `/v1/conversations/{id}/share` | | 204; the link stops working |
 | GET | `/v1/shares` | | `{data: [share]}` |
-| GET | `/v1/shared/{token}` | (no Harness sign-in; Cloudflare Access still applies) | `{title, owner_name, shared_at, messages: [{role, content, model, created_at}]}` |
+| GET | `/v1/shared/{token}` | (no Burrow sign-in; Cloudflare Access still applies) | `{title, owner_name, shared_at, messages: [{role, content, model, created_at}]}` |
 | GET | `/s/{token}` | | the read-only web page |
 | GET | `/v1/groups` | | `{data: [{id, name, description, member}]}` (every user, to pick share targets) |
 | GET/POST | `/v1/admin/groups` | POST `{name, description?}` | `{data: [group]}` / 201 group (admin) |
@@ -922,13 +922,13 @@ POST /v1/admin/users  {"email": "sam@example.com", "name": "Sam"}
 201 {"user": {"id": "…", "email": "sam@example.com", "role": "user", "must_change_password": true, …}, "password": "q3V…"}
 ```
 
-CLI equivalents (signed in as an admin): `harness-cli user list [--search Q]`, `user add EMAIL --name NAME [--role admin] [--password P] [--no-force-change]`, `user set-role EMAIL ROLE`, `user reset-password EMAIL [--password P]`, `user disable|enable EMAIL`, `user rm EMAIL [--yes]`; everyone: `harness-cli passwd`.
+CLI equivalents (signed in as an admin): `burrow user list [--search Q]`, `user add EMAIL --name NAME [--role admin] [--password P] [--no-force-change]`, `user set-role EMAIL ROLE`, `user reset-password EMAIL [--password P]`, `user disable|enable EMAIL`, `user rm EMAIL [--yes]`; everyone: `burrow passwd`.
 
 Account demotion, disable and deletion serialize their last-active-admin checks with the mutation, including self-deletion. A waiting admin mutation rechecks the actor's current role and disabled state. Disabling or moving an account to `pending` revokes sessions, cancels its current runs and approvals, and closes remote agent streams. Both self-deletion and admin deletion close remote streams and remove the account's RAG blobs after the database deletion. Sandbox deletion still completes before the account row is removed.
 
 ## OpenWebUI import (CLI)
 
-`harness import-openwebui --source-url postgres://…/restored_owui [--dry-run] [--model-map fast=deepseek-instant,…] [--report report.json]` reads a database restored from OpenWebUI's `pg_dump` (never the live one) and writes into Harness's `DATABASE_URL`. Re-runnable: every row keeps its OpenWebUI id in `legacy_id`, so a second run updates instead of duplicating. See `importer-handover.md` for the cutover runbook.
+`harness import-openwebui --source-url postgres://…/restored_owui [--dry-run] [--model-map fast=deepseek-instant,…] [--report report.json]` reads a database restored from OpenWebUI's `pg_dump` (never the live one) and writes into Burrow's `DATABASE_URL`. Re-runnable: every row keeps its OpenWebUI id in `legacy_id`, so a second run updates instead of duplicating. See `importer-handover.md` for the cutover runbook.
 
 The importer's legacy model aliases and `deepseek-low` fallback apply only to historical imports. Live new conversations continue to use the configured or engine-discovered default when no model or preset is selected.
 
@@ -970,7 +970,7 @@ iOS opens native editors from **Workspace → Artifacts**. Whiteboards provide a
 
 Native and CLI clients use the server's computed endpoints. Unsaved native sheets display raw input until Save; unsaved dashboard configurations do not claim saved calculations are current. There is no additional native or CLI formula interpreter.
 
-`harness-cli artifact --help` lists the following command families. Every document mutation requires `--revision N`; the CLI reads that revision, applies the requested change and sends one PATCH. A stale read or HTTP 409 fails without retry. Destructive replacements, removals, imports and restores ask for confirmation; redirected input requires `--yes`. Metadata rename and owner membership changes use their existing separate endpoints.
+`burrow artifact --help` lists the following command families. Every document mutation requires `--revision N`; the CLI reads that revision, applies the requested change and sends one PATCH. A stale read or HTTP 409 fails without retry. Destructive replacements, removals, imports and restores ask for confirmation; redirected input requires `--yes`. Metadata rename and owner membership changes use their existing separate endpoints.
 
 | Family | Commands |
 |---|---|
@@ -996,11 +996,11 @@ Portable client checks: `HARNESS_CLI_PATH=/path/to/harness-cli node tests/web/ar
 
 The browser QA test (`tests/web/artifact-pwa-qa.cjs`) is optional and needs Node plus Playwright. `HARNESS_BROWSER_PATH` selects a browser executable (otherwise Playwright's managed browser is used), `HARNESS_PLAYWRIGHT_MODULE` selects an absolute Playwright module path, and `HARNESS_QA_OUTPUT_DIR` enables a screenshot in that directory.
 
-The worker is registered only in a secure context with `/artifact-app/` scope. Its versioned cache contains only the six explicit public offline-shell assets. Same-origin transport cookies can fetch these files, but a successful exact-path response, expected MIME type and `X-Harness-Public-Asset: artifact-shell-v1` marker are required before caching. API responses, navigation HTML (including any CSP nonce), sessions, tokens, document content and signed URLs are never cached. Offline navigation displays a connection-required notice; offline editing is unavailable. Expired-session reauthentication can retain an unsaved draft in memory for the same account; explicit sign-out and account switches clear it, and navigation/reload warns before losing an unsaved draft. No private draft is persisted in the offline cache.
+The worker is registered only in a secure context with `/artifact-app/` scope. Its versioned cache contains only the six explicit public offline-shell assets. Same-origin transport cookies can fetch these files, but a successful exact-path response, expected MIME type and `X-Burrow-Public-Asset: artifact-shell-v1` marker are required before caching. API responses, navigation HTML (including any CSP nonce), sessions, tokens, document content and signed URLs are never cached. Offline navigation displays a connection-required notice; offline editing is unavailable. Expired-session reauthentication can retain an unsaved draft in memory for the same account; explicit sign-out and account switches clear it, and navigation/reload warns before losing an unsaved draft. No private draft is persisted in the offline cache.
 
 ## Meetings and the browser companion
 
-Meetings are private to their owner. These endpoints require the owner's normal Harness bearer session, except the explicitly scoped capture routes below. The network Access/Tailscale gate still applies. See `extensions/meet-companion/README.md` for installation, caption selection and browser limitations.
+Meetings are private to their owner. These endpoints require the owner's normal Burrow bearer session, except the explicitly scoped capture routes below. The network Access/Tailscale gate still applies. See `extensions/meet-companion/README.md` for installation, caption selection and browser limitations.
 
 | Method and path | Behavior |
 |---|---|
@@ -1046,20 +1046,20 @@ Apply acquires one per-artifact transaction advisory lock before reading the aut
 
 Web proposal controls use saved server evidence and keep unsaved meeting notes in their editor. Preview displays the exact operations, complete resulting document, source revisions/timestamp, stale state and content hash. Apply and discard are explicit; opening the artifact editor protects existing meeting/artifact drafts. Closing an active generation dialog cancels its request. Browser companion capture still runs only in the user's already joined Meet tab.
 
-Native iOS provides Meetings in the workspace: create, metadata edits, explicit pairing, Stop/revoke/delete, incremental captions, revision-aware notes/actions, generation with stale-candidate review, and saved JSON/text/Markdown export through Files. Stop is independent of draft saving. Refreshes and metadata updates retain dirty notes and their original expected revision; conflicts never overwrite or retry. Pairing is ephemeral, cleared on close/background/Stop, and copied only on explicit action with a short clipboard expiry. Meeting and proposal polling/requests are scoped to the account/view, with inaccessible source content cleared. Native proposal controls choose a new private or editable existing artifact, show exact operations/result/hash/provenance, and explicitly apply/discard/cancel; an applied result opens `ArtifactEditorView`. Forms use semantic colors, persistent labels and Dynamic Type. The synchronized Xcode `Harness` root includes the new views without individual project-file entries.
+Native iOS provides Meetings in the workspace: create, metadata edits, explicit pairing, Stop/revoke/delete, incremental captions, revision-aware notes/actions, generation with stale-candidate review, and saved JSON/text/Markdown export through Files. Stop is independent of draft saving. Refreshes and metadata updates retain dirty notes and their original expected revision; conflicts never overwrite or retry. Pairing is ephemeral, cleared on close/background/Stop, and copied only on explicit action with a short clipboard expiry. Meeting and proposal polling/requests are scoped to the account/view, with inaccessible source content cleared. Native proposal controls choose a new private or editable existing artifact, show exact operations/result/hash/provenance, and explicitly apply/discard/cancel; an applied result opens `ArtifactEditorView`. Forms use semantic colors, persistent labels and Dynamic Type. The synchronized Xcode `Burrow` root includes the new views without individual project-file entries.
 
-The CLI uses `harness-cli meeting` with `list`, `create`, `get`, `update`, `notes`, `start`, `stop`, `revoke`, `delete`, `transcript`, `generate-notes`, `export` and `proposal list/get/generate/apply/discard`. Each command has detailed `--help`; JSON body/file/stdin input reuses the bounded 2 MiB reader. Notes updates require an explicit expected revision. `--clear-url` sends null, while omission retains the URL. `start` omits capture secrets even with `--json`; only explicit `start --pairing` returns extension pairing JSON. Exports require `--output PATH` and protect existing files unless `--overwrite` is explicit. Export downloads are capped at 32 MiB to cover the server's bounded transcript including JSON escape expansion. Proposal generation prints its request ID to stderr; Ctrl+C cancels that exact ID. Mutation errors are not retried.
+The CLI uses `burrow meeting` with `list`, `create`, `get`, `update`, `notes`, `start`, `stop`, `revoke`, `delete`, `transcript`, `generate-notes`, `export` and `proposal list/get/generate/apply/discard`. Each command has detailed `--help`; JSON body/file/stdin input reuses the bounded 2 MiB reader. Notes updates require an explicit expected revision. `--clear-url` sends null, while omission retains the URL. `start` omits capture secrets even with `--json`; only explicit `start --pairing` returns extension pairing JSON. Exports require `--output PATH` and protect existing files unless `--overwrite` is explicit. Export downloads are capped at 32 MiB to cover the server's bounded transcript including JSON escape expansion. Proposal generation prints its request ID to stderr; Ctrl+C cancels that exact ID. Mutation errors are not retried.
 
 ```sh
-harness-cli meeting create --title "Release review" --json
-harness-cli meeting notes MEETING_ID --notes "Approved" --expected-notes-revision 0 --json
-harness-cli meeting start MEETING_ID --pairing --json
-harness-cli meeting stop MEETING_ID --json
-harness-cli meeting export MEETING_ID --format markdown --output meeting.md
-harness-cli meeting proposal generate MEETING_ID --kind whiteboard --title "Decisions" --expected-transcript-revision 8 --expected-notes-revision 1 --json
-harness-cli meeting proposal get MEETING_ID PROPOSAL_ID --json
-harness-cli meeting proposal apply MEETING_ID PROPOSAL_ID --content-hash REVIEWED_HASH --yes --json
-harness-cli meeting proposal discard MEETING_ID PROPOSAL_ID --yes --json
+burrow meeting create --title "Release review" --json
+burrow meeting notes MEETING_ID --notes "Approved" --expected-notes-revision 0 --json
+burrow meeting start MEETING_ID --pairing --json
+burrow meeting stop MEETING_ID --json
+burrow meeting export MEETING_ID --format markdown --output meeting.md
+burrow meeting proposal generate MEETING_ID --kind whiteboard --title "Decisions" --expected-transcript-revision 8 --expected-notes-revision 1 --json
+burrow meeting proposal get MEETING_ID PROPOSAL_ID --json
+burrow meeting proposal apply MEETING_ID PROPOSAL_ID --content-hash REVIEWED_HASH --yes --json
+burrow meeting proposal discard MEETING_ID PROPOSAL_ID --yes --json
 ```
 
 `HARNESS_MEETING_CLIENT_QA=1` enables `e2e_identity::meeting_proposals::meeting_proposal_actual_cli_and_chrome_contracts`. Build the matching CLI and set `HARNESS_CLI_QA_EXE`, both database variables to a disposable local PostgreSQL database, and optional `QA_PLAYWRIGHT_MODULE`, `QA_CHROME_EXECUTABLE`, `QA_SCREENSHOT_DIR`. `tests/web/meeting-proposals-qa.cjs` uses actual CLI subprocesses and Chrome against a private fixture schema and loopback mock completion server, then removes its own schema/users/files/processes. No real meeting, Google credential or external model is used.
@@ -1074,12 +1074,12 @@ Read-only owner-scoped work view and month-over-month recap. Every row is read t
 | `GET /v1/activity/recap?month=YYYY-MM&tz=IANA` | Compares the selected month with the previous one. `tz` defaults to UTC; month boundaries use that zone. Returns `{month,tz,generated_at,period,previous_period,current,previous,sources,method}`. `current`/`previous` contain measured runs, user/assistant messages, tool calls, measured/estimated/unknown tokens, messages without usage, elapsed seconds, meetings, captures and MCP tasks. `sources` counts included source rows; `method` states the measured/estimated/unknown rules. |
 | `GET /v1/activity/export?month=YYYY-MM&tz=IANA` | Same recap plus every activity item in the period, as `{recap,items,truncated}` with `Content-Disposition: attachment; filename="harness-recap-YYYY-MM.json"`. Pages strictly continue at the cursor; at most 2,000 items, then `truncated` is true. |
 
-Token usage is split into measured (provider-reported), estimated (byte-counted) and unknown (legacy usage JSON without the split). The recap never invents productivity scores or merges estimated/unknown usage into measured totals. The web Activity view shows status as text plus a marker, supports source/status filters, opens the originating conversation/meeting/capture, and displays the recap with explicit timezone and included-source counts. Native iOS exposes the same list and recap through the workspace. The CLI uses `harness-cli activity list`, `recap` and `export`; `export` refuses to overwrite an existing file unless a new `--out` is chosen, and all commands support `--json`.
+Token usage is split into measured (provider-reported), estimated (byte-counted) and unknown (legacy usage JSON without the split). The recap never invents productivity scores or merges estimated/unknown usage into measured totals. The web Activity view shows status as text plus a marker, supports source/status filters, opens the originating conversation/meeting/capture, and displays the recap with explicit timezone and included-source counts. Native iOS exposes the same list and recap through the workspace. The CLI uses `burrow activity list`, `recap` and `export`; `export` refuses to overwrite an existing file unless a new `--out` is chosen, and all commands support `--json`.
 
 ```sh
-harness-cli activity list --source meeting --status completed --limit 20 --json
-harness-cli activity recap --month 2026-11 --tz Asia/Kuwait
-harness-cli activity export --month 2026-11 --out harness-recap-2026-11.json
+burrow activity list --source meeting --status completed --limit 20 --json
+burrow activity recap --month 2026-11 --tz Asia/Kuwait
+burrow activity export --month 2026-11 --out harness-recap-2026-11.json
 ```
 
 ### Project assignments for skills and connectors
@@ -1090,7 +1090,7 @@ harness-cli activity export --month 2026-11 --out harness-recap-2026-11.json
 
 Assignments are enforced during skill selection, listing, reading and editing, and MCP tool discovery, invocation and built-in reads. A selected-project assignment is unavailable in personal chats. Runtime checks use the conversation's current project, so reassignment takes effect for subsequent calls even in an existing run. Restricting a connector also cancels its active calls. Already supplied model context cannot be recalled; start a new chat when removing previously supplied sensitive context.
 
-Project goals: `harness-cli plan list --project PROJECT_ID` lists one project; without `--project` it lists personal goals. `plan create` and `plan update` accept `--project PROJECT_ID` (or `project_id` in JSON). `--clear project_id` moves an item to personal goals when its hierarchy permits it. `plan export` includes all scopes; deletion previews include descendant goals from the full export.
+Project goals: `burrow plan list --project PROJECT_ID` lists one project; without `--project` it lists personal goals. `plan create` and `plan update` accept `--project PROJECT_ID` (or `project_id` in JSON). `--clear project_id` moves an item to personal goals when its hierarchy permits it. `plan export` includes all scopes; deletion previews include descendant goals from the full export.
 
 
 ### Provider delegation and comparison evidence
@@ -1101,7 +1101,7 @@ Project goals: `harness-cli plan list --project PROJECT_ID` lists one project; w
 - `POST /v1/provider-bridge/completions`: `{prompt: string}` with a separate `hpb_` bearer capability;
   returns `{text: string}`. Only local tool-free inference; the runtime worker executes its own commands.
   Capabilities expire and inherit device-session revocation and user access checks. They cannot
-  authenticate to normal Harness APIs.
+  authenticate to normal Burrow APIs.
 - `GET /v1/learning/experiments?card_id=UUID`: normal account authentication; returns `{data: [...]}`
   with comparison results for the current owner only (at most 50). Includes task, baseline,
   candidate, model, observed lesson and card link. These are model judgments, not executed tests.
@@ -1134,7 +1134,7 @@ Projects carry `instructions` too. Read them on `GET /v1/projects/{id}` and chan
 
 ### Claude Code and Codex sign-in
 
-These run the provider's own CLI login inside the caller's workspace runtime (needs the runtime to be enabled for the account). The provider's website completes the sign-in; Harness never receives the password.
+These run the provider's own CLI login inside the caller's workspace runtime (needs the runtime to be enabled for the account). The provider's website completes the sign-in; Burrow never receives the password.
 
 - `GET /v1/providers` → `{data:[status]}`; `GET /v1/providers/{claude|codex}` → status.
 - `POST /v1/providers/{p}/login` starts a sign-in and waits up to 8 seconds for its link.
@@ -1143,4 +1143,4 @@ These run the provider's own CLI login inside the caller's workspace runtime (ne
 
 Status: `{provider, installed, version, signed_in, detail, login:{active, screen, urls, code}}`. `screen` is the cleaned sign-in terminal text.
 
-CLI: `harness-cli instructions get|set|clear [--project ID]`, `harness-cli pin list|add|remove --chat ID|--project ID`, `harness-cli codebase show|scan|integrations PROJECT`, `harness-cli provider status|login|input|cancel|logout`, `harness-cli ls --active --project ID|none`.
+CLI: `burrow instructions get|set|clear [--project ID]`, `burrow pin list|add|remove --chat ID|--project ID`, `burrow codebase show|scan|integrations PROJECT`, `burrow provider status|login|input|cancel|logout`, `burrow ls --active --project ID|none`.

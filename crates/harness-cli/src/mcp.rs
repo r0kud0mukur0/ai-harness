@@ -62,7 +62,7 @@ pub enum Skill {
 }
 #[derive(Subcommand)]
 pub enum File {
-    /// Import opaque bytes into your Harness storage; external transfer needs a separate approval.
+    /// Import opaque bytes into your Burrow storage; external transfer needs a separate approval.
     Upload { path: PathBuf },
     List { #[arg(long)] kind: Option<String> }, Get { id: Uuid },
     /// Save to an explicitly chosen path. Existing destinations are never overwritten.

@@ -17,7 +17,7 @@ const MAX_REVIEW: u64 = 2 * 1024 * 1024;
 
 #[derive(Subcommand, Debug)]
 pub enum Ship {
-    /// List connected workspaces (harness-cli agent sessions) you can ship from.
+    /// List connected workspaces (burrow agent sessions) you can ship from.
     Sessions,
     /// List ship requests.
     List,
@@ -30,7 +30,7 @@ pub enum Ship {
     },
     /// Prepare a request: gather the workspace change set and draft the PR text.
     Prepare {
-        /// Agent session id of the workspace (see `harness-cli ship sessions`).
+        /// Agent session id of the workspace (see `burrow ship sessions`).
         #[arg(long)]
         session: Uuid,
         /// Base branch (default: the remote's HEAD, e.g. main).
@@ -56,8 +56,8 @@ pub enum Ship {
         base: Option<String>,
     },
     /// Publish exactly the saved PR text you reviewed (requires --head and --yes).
-    /// First: harness-cli ship show ID --json > review.json
-    /// Then: harness-cli ship publish ID --head COMMIT --reviewed-file review.json --yes
+    /// First: burrow ship show ID --json > review.json
+    /// Then: burrow ship publish ID --head COMMIT --reviewed-file review.json --yes
     Publish {
         id: Uuid,
         /// The reviewed revision (the request's head_revision). A mismatch
@@ -96,7 +96,7 @@ fn monitor_action(start: bool, stop: bool) -> anyhow::Result<&'static str> {
 }
 
 fn reviewed_publish(id: Uuid, head: &str, bytes: &[u8]) -> anyhow::Result<Value> {
-    let reviewed: Value = serde_json::from_slice(bytes).context("the reviewed file must contain JSON from `harness-cli ship show ID --json`")?;
+    let reviewed: Value = serde_json::from_slice(bytes).context("the reviewed file must contain JSON from `burrow ship show ID --json`")?;
     if reviewed["id"].as_str().and_then(|v| Uuid::parse_str(v).ok()) != Some(id) {
         bail!("the reviewed file belongs to a different ship request");
     }
@@ -142,7 +142,7 @@ pub async fn run(client: &Client, command: Ship, json_output: bool) -> anyhow::R
                 summary(&v, true);
             } else if let Some(rows) = v.get("data").and_then(Value::as_array) {
                 if rows.is_empty() {
-                    println!("No workspaces. Start one with `harness-cli agent` in a repository.");
+                    println!("No workspaces. Start one with `burrow agent` in a repository.");
                 }
                 for row in rows {
                     let online = if row["online"] == json!(true) { "online" } else { "offline" };
@@ -176,7 +176,7 @@ pub async fn run(client: &Client, command: Ship, json_output: bool) -> anyhow::R
             let v = client.post("/v1/ship", &body).await?;
             summary(&v, json_output);
             if !json_output {
-                println!("Preparing in the background; watch progress with `harness-cli ship show {}`.", v["id"].as_str().unwrap_or(""));
+                println!("Preparing in the background; watch progress with `burrow ship show {}`.", v["id"].as_str().unwrap_or(""));
             }
         }
         Ship::Reprepare { id } => {
@@ -209,14 +209,14 @@ pub async fn run(client: &Client, command: Ship, json_output: bool) -> anyhow::R
             require_yes(yes, "open a pull request on GitHub")?;
             let head = head.trim();
             if head.is_empty() || head.len() > 64 || !head.chars().all(|c| c.is_ascii_hexdigit()) {
-                bail!("--head must be the reviewed commit id (hex), exactly as `harness-cli ship show` prints it");
+                bail!("--head must be the reviewed commit id (hex), exactly as `burrow ship show` prints it");
             }
-            let path = reviewed_file.context("pass --reviewed-file review.json after reviewing `harness-cli ship show ID --json > review.json`; publishing never adopts newer PR text automatically")?;
+            let path = reviewed_file.context("pass --reviewed-file review.json after reviewing `burrow ship show ID --json > review.json`; publishing never adopts newer PR text automatically")?;
             let body = reviewed_publish(id, head, &read_bounded(&path, MAX_REVIEW, "reviewed PR snapshot")?)?;
             let v = client.post(&format!("/v1/ship/{id}/publish"), &body).await?;
             summary(&v, json_output);
             if !json_output {
-                println!("Publishing in the background; the result lands in your inbox and `harness-cli ship show {id}`.");
+                println!("Publishing in the background; the result lands in your inbox and `burrow ship show {id}`.");
             }
         }
         Ship::Monitor { id, start, stop } => {

@@ -1,6 +1,6 @@
 //! MCP client: tools from users' and admins' MCP servers join the agent's tool registry.
 //!
-//! * `http` servers (Streamable HTTP) are called from the Harness server. For a
+//! * `http` servers (Streamable HTTP) are called from the Burrow server. For a
 //!   server registered by a non-admin, every resolved address must be public and
 //!   the connection is pinned to the checked address (no SSRF into the LAN);
 //!   redirects are not followed. Header values may hold `{{secret:NAME}}`
@@ -785,7 +785,7 @@ async fn connect_http<H: ClientHandler>(
         .connect_timeout(Duration::from_secs(10))
         .user_agent("harness-mcp/0.1");
     if !creator_admin {
-        // Only admins may point Harness at private addresses.
+        // Only admins may point Burrow at private addresses.
         let addr = harness_egress::net::resolve_public(&host, port)
             .await
             .map_err(anyhow::Error::msg)?;

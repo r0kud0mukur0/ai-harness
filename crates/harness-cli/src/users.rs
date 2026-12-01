@@ -1,4 +1,4 @@
-//! `harness-cli user …` (admin) and `harness-cli passwd`.
+//! `burrow user …` (admin) and `burrow passwd`.
 
 use anyhow::bail;
 use clap::Subcommand;

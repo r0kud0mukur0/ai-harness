@@ -47,7 +47,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// The LAN-facing app (HTTPS on the VM's own address): no Access in the path,
-/// so only private source addresses are let in. Harness sign-in still applies.
+/// so only private source addresses are let in. Burrow sign-in still applies.
 pub fn lan_router(state: AppState, nets: std::sync::Arc<Vec<ipnet::IpNet>>) -> Router {
     routes(&state)
         .layer(middleware::from_fn(move |req, next| crate::tls::require_lan(nets.clone(), req, next)))
@@ -240,7 +240,7 @@ fn routes(state: &AppState) -> Router<AppState> {
             .route("/artifact-app/{id}/manifest.webmanifest", get(crate::artifact_pwa::manifest));
         // Same origin as the API: the browser already carries the Access cookie.
         let site = Router::new()
-            .nest_service("/ui-20261130c", ServeDir::new(dir.clone()))
+            .nest_service("/ui-20261201b", ServeDir::new(dir.clone()))
             .fallback_service(ServeDir::new(dir))
             .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
             .layer(middleware::from_fn(crate::artifact_pwa::public_asset))
@@ -274,7 +274,7 @@ async fn info(
     tailscale: Option<Extension<tailscale::TailscaleUser>>,
 ) -> Json<serde_json::Value> {
     Json(json!({
-        "name": "AI Harness",
+        "name": "Burrow",
         "version": env!("CARGO_PKG_VERSION"),
         "access": access.is_some(),
         "tailscale": tailscale.is_some(),

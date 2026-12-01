@@ -212,7 +212,7 @@ function humanBytes(value) {
 
 function secretsSection() {
   const node = section('Secrets for sandbox tools');
-  node.append(h('p', { class: 'muted small', text: 'Secrets are never copied into the sandbox. Write {{secret:NAME}} in a request header; the Harness proxy fills it in only for the hosts you list, and only for http:// URLs sent through the proxy (it upgrades them to HTTPS).' }));
+  node.append(h('p', { class: 'muted small', text: 'Secrets are never copied into the sandbox. Write {{secret:NAME}} in a request header; the Burrow proxy fills it in only for the hosts you list, and only for http:// URLs sent through the proxy (it upgrades them to HTTPS).' }));
   const content = h('div', {}, loading());
   node.append(content);
   async function load() {
@@ -287,7 +287,7 @@ function secretsForm(reload) {
 
 function mcpSection(isAdmin) {
   const node = section('MCP servers');
-  node.append(h('p', { class: 'muted small', text: 'Tools from these servers are offered to the assistant in your chats. Command servers run inside your sandbox; URL servers are called from the Harness server.' }));
+  node.append(h('p', { class: 'muted small', text: 'Tools from these servers are offered to the assistant in your chats. Command servers run inside your sandbox; URL servers are called from the Burrow server.' }));
   const content = h('div', {}, loading());
   node.append(content);
   async function load() {

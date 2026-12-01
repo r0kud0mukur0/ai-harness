@@ -1,10 +1,10 @@
 # Running a public demo server on DigitalOcean
 
-This guide sets up AI Harness on one DigitalOcean Droplet with HTTPS, for example as the demo server that App Review uses. Every step is recorded here so anyone can repeat it.
+This guide sets up Burrow on one DigitalOcean Droplet with HTTPS, for example as the demo server that App Review uses. Every step is recorded here so anyone can repeat it.
 
 **What you end up with**
 
-- One Ubuntu Droplet running Postgres, AI Harness and Caddy in Docker.
+- One Ubuntu Droplet running Postgres, Burrow and Caddy in Docker.
 - HTTPS at your own hostname, with a Let's Encrypt certificate that Caddy renews.
 - A firewall that only opens SSH, HTTP and HTTPS.
 - An admin account for you and a demo account for reviewers.
@@ -78,7 +78,7 @@ Edit `.env`:
   HARNESS_APPLE_AUDIENCES=com.example.harness
   ```
 
-Leave the Cloudflare Access values empty. Caddy provides HTTPS and every request still needs an AI Harness account.
+Leave the Cloudflare Access values empty. Caddy provides HTTPS and every request still needs a Burrow account.
 
 ## 5. Start it
 
@@ -144,13 +144,13 @@ Then sign in as the demo user and add sample content so every screen has somethi
 In App Store Connect › your app › **App Review Information**:
 
 - **Sign-in required:** yes. Username `demo@example.com` and its password.
-- **Notes:** "AI Harness is a client for a self-hosted server. On the sign-in screen, enter the server address https://demo.example.com, keep Connection type on Direct, then sign in with the demo account. Shared chat links are read-only snapshots on the same server; there is no public feed."
+- **Notes:** "Burrow is a client for a self-hosted server. On the sign-in screen, enter the server address https://demo.example.com, keep Connection type on Direct, then sign in with the demo account. Shared chat links are read-only snapshots on the same server; there is no public feed."
 
 Keep the Droplet running until the review is finished.
 
 ## 8. Keeping it healthy
 
-- **Updates:** Ubuntu installs security updates on its own. To update AI Harness:
+- **Updates:** Ubuntu installs security updates on its own. To update Burrow:
 
   ```sh
   cd /opt/ai-harness && git pull

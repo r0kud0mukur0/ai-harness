@@ -1,4 +1,4 @@
-// Inbox, scheduled jobs and ESTOP controls for the Harness web UI.
+// Inbox, scheduled jobs and ESTOP controls for the Burrow web UI.
 
 import { request } from './api.js';
 import { h, toast, openModal, confirmDialog, debounce } from './ui.js';
@@ -199,7 +199,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
   const promptInput = h('textarea', {
     rows: '4',
     required: true,
-    placeholder: 'What should Harness do each time? e.g. Check the weather in Kuwait City and tell me if I need a jacket.',
+    placeholder: 'What should Burrow do each time? e.g. Check the weather in Kuwait City and tell me if I need a jacket.',
   });
   const notifyInput = h('input', { type: 'checkbox' });
   notifyInput.checked = true;
@@ -216,7 +216,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
     schedule.element,
     h('label', { class: 'field' }, h('span', { text: 'Time zone' }), tzInput),
     preview,
-    h('label', { class: 'field' }, h('span', { text: 'What should Harness do?' }), promptInput),
+    h('label', { class: 'field' }, h('span', { text: 'What should Burrow do?' }), promptInput),
     h('label', { class: 'toggle' }, notifyInput, 'Notify my phone'),
     h('details', {},
       h('summary', { text: 'Advanced: work limits' }),
@@ -307,7 +307,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
     try { timing = schedule.get(); } catch (error) { formError.textContent = error.message; return; }
     const prompt = promptInput.value.trim();
     if (!name || !prompt) {
-      formError.textContent = 'Enter a name and what you want Harness to do.';
+      formError.textContent = 'Enter a name and what you want Burrow to do.';
       return;
     }
     const payload = {
@@ -491,7 +491,7 @@ export function openJobs({ user, onOpenConversation } = {}) {
   function renderJobs(list) {
     const children = [h('h3', { text: 'Your jobs' })];
     if (!list.length) {
-      children.push(h('p', { class: 'muted small', text: 'No jobs yet. Create one below, or ask Harness in chat to remind you or check something on a schedule.' }));
+      children.push(h('p', { class: 'muted small', text: 'No jobs yet. Create one below, or ask Burrow in chat to remind you or check something on a schedule.' }));
       jobsSection.replaceChildren(...children);
       return;
     }

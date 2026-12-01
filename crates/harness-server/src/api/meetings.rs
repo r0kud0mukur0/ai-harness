@@ -1,5 +1,5 @@
 //! HTTP API for meetings. Ingest accepts only a meeting-scoped capture bearer,
-//! never a normal Harness session or browser cookie.
+//! never a normal Burrow session or browser cookie.
 
 use std::time::Duration;
 

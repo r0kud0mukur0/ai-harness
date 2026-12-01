@@ -32,7 +32,7 @@ export function instructionsSection() {
   request('/v1/me/instructions').then((v) => {
     section.replaceChildren(h('h3', { text: 'Custom instructions' }), instructionsEditor({
       value: v.instructions, max: v.max_chars || 8000,
-      hint: 'Harness follows these in every chat and project, together with any project instructions.',
+      hint: 'Burrow follows these in every chat and project, together with any project instructions.',
       placeholder: 'For example: Answer in British English. Keep replies short unless I ask for detail.',
       save: async (text) => (await request('/v1/me/instructions', { method: 'PUT', body: { instructions: text } })).instructions,
     }));
@@ -44,7 +44,7 @@ export function openProjectInstructions(project, onSaved) {
   let current = project;
   openModal({ title: `Instructions · ${project.name}`, content: instructionsEditor({
     value: project.instructions, max: 8000,
-    hint: 'Harness follows these in every chat in this project, after your own custom instructions.',
+    hint: 'Burrow follows these in every chat in this project, after your own custom instructions.',
     placeholder: 'For example: This is a Rust 2024 workspace. Run cargo test before saying a change is done.',
     save: async (text) => {
       current = await request(`/v1/projects/${current.id}`, { method: 'PATCH', body: { expected_revision: current.revision, instructions: text } });
@@ -61,7 +61,7 @@ const providerName = (p) => (p === 'codex' ? 'Codex' : 'Claude Code');
 export function codingAgentsSection() {
   const list = h('div', {}, h('p', { class: 'muted small', text: 'Checking your workspace…' }));
   const section = h('section', { class: 'settings-section' }, h('h3', { text: 'Coding agents' }),
-    h('p', { class: 'muted small', text: 'Sign in to your Claude or Codex account inside your private workspace. You finish signing in on the provider’s website; Harness never sees your password.' }), list);
+    h('p', { class: 'muted small', text: 'Sign in to your Claude or Codex account inside your private workspace. You finish signing in on the provider’s website; Burrow never sees your password.' }), list);
   const render = (providers) => list.replaceChildren(...providers.map((p) => h('div', { class: 'settings-row' },
     h('span', { class: 'label', text: `${providerName(p.provider)} · ${!p.installed ? 'not installed' : p.signed_in ? 'signed in' : p.login?.active ? 'sign-in in progress' : 'not signed in'}` }),
     p.installed ? btn(p.signed_in ? 'Manage' : 'Sign in', () => openProviderSignIn(p.provider, () => load())) : '',
@@ -154,7 +154,7 @@ export function openContextKnowledge(scope) {
   const picker = h('div');
   const upload = h('input', { type: 'file', multiple: true, hidden: true });
   body.append(
-    h('p', { class: 'muted small', text: noun === 'chat' ? 'Harness searches these for every reply in this chat.' : 'Harness searches these for every reply in every chat in this project.' }),
+    h('p', { class: 'muted small', text: noun === 'chat' ? 'Burrow searches these for every reply in this chat.' : 'Burrow searches these for every reply in every chat in this project.' }),
     pinsEl, status,
     h('div', { class: 'modal-actions' }, btn('Upload a document', () => upload.click()), upload),
     h('h3', { text: 'Add from your library' }), picker,

@@ -223,7 +223,7 @@ impl Provisioner {
         }
         let hostname = proto::sandbox_hostname(vmid);
         let description = format!(
-            "Harness sandbox (managed by harness-provisioner){}",
+            "Burrow sandbox (managed by harness-provisioner){}",
             spec.owner.as_deref().map(|o| format!("; owner={o}")).unwrap_or_default()
         );
         self.pve

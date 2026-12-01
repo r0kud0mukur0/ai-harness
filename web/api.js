@@ -1,4 +1,4 @@
-// Fetch wrapper and SSE reader for the Harness API. Same origin as the page.
+// Fetch wrapper and SSE reader for the Burrow API. Same origin as the page.
 
 const TOKEN_KEY = 'harness.token';
 let unauthorizedHandler = () => {};

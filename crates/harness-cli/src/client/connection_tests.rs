@@ -5,7 +5,7 @@ use std::sync::Mutex;
 #[derive(Clone, Debug)]
 struct Call { path: String, method: String, auth: Option<String>, id: Option<String>, secret: Option<String> }
 type Reply = (u16, String, Option<String>);
-const MARKER: &str = r#"{"name":"AI Harness","version":"0.1.0","connection_probe":1,"access":false,"tailscale":false}"#;
+const MARKER: &str = r#"{"name":"Burrow","version":"0.1.0","connection_probe":1,"access":false,"tailscale":false}"#;
 
 struct Fixture { client: Client, calls: Arc<Mutex<Vec<Call>>>, task: tokio::task::JoinHandle<()> }
 impl Drop for Fixture { fn drop(&mut self) { self.task.abort(); } }

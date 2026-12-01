@@ -73,7 +73,7 @@ export class MessageView {
     const chat = this.chat;
     const node = h('article', { class: 'message assistant', dataset: { messageId: message.id } });
     node.append(h('div', { class: 'msg-head' },
-      h('span', { class: 'msg-role', text: 'Harness' }),
+      h('span', { class: 'msg-role', text: 'Burrow' }),
       h('span', { class: 'msg-model', text: modelLabel(message.model || chat.model) }),
     ));
 

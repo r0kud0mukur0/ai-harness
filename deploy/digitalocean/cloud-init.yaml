@@ -1,8 +1,8 @@
 #cloud-config
-# First-boot setup for an AI Harness demo Droplet (Ubuntu 24.04).
+# First-boot setup for a Burrow demo Droplet (Ubuntu 24.04).
 # Pass it as user data when creating the Droplet; see docs/DEPLOY_DIGITALOCEAN.md.
 # It installs Docker, turns on the firewall and automatic security updates, adds
-# swap, and clones the repository. It does not start AI Harness: .env must be
+# swap, and clones the repository. It does not start Burrow: .env must be
 # filled in first.
 package_update: true
 package_upgrade: true

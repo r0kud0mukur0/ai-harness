@@ -194,7 +194,7 @@ pub async fn codebase(c: &Client, cmd: Codebase, json: bool) -> anyhow::Result<(
             };
             print(&v, json, |v| {
                 let g = &v["graph"];
-                if g.is_null() { println!("No scan yet. Run: harness-cli codebase scan {project}"); return; }
+                if g.is_null() { println!("No scan yet. Run: burrow codebase scan {project}"); return; }
                 let files = g["files"].as_array().cloned().unwrap_or_default();
                 let edges = g["edges"].as_array().map(|e| e.len()).unwrap_or(0);
                 println!("{} files, {} imports{} (scanned {})", files.len(), edges,
@@ -236,7 +236,7 @@ pub async fn provider(c: &Client, cmd: Provider, json: bool) -> anyhow::Result<(
             if login["active"] == true {
                 for url in login["urls"].as_array().into_iter().flatten() { println!("  Open: {}", url.as_str().unwrap_or("")); }
                 if let Some(code) = login["code"].as_str() { println!("  Code: {code}"); }
-                println!("  Paste a code with: harness-cli provider input {} --text <code>", p["provider"].as_str().unwrap_or(""));
+                println!("  Paste a code with: burrow provider input {} --text <code>", p["provider"].as_str().unwrap_or(""));
             }
         }
     })

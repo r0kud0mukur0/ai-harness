@@ -373,7 +373,7 @@ export class Artifacts {
       const text = await importText('.json,application/json');
       if (text === null) return;
       const data = JSON.parse(text);
-      if (data.harness_artifact !== 1 || data.kind !== this.artifact.kind || !data.document) throw new Error('Choose JSON exported from the same Harness artifact kind.');
+      if (data.harness_artifact !== 1 || data.kind !== this.artifact.kind || !data.document) throw new Error('Choose JSON exported from the same Burrow artifact kind.');
       validators[this.artifact.kind](data.document);
       this.documentChanged(data.document);
       this.editor = null;
@@ -457,7 +457,7 @@ export class Artifacts {
       h('label', { class: 'field' }, h('span', { text: 'Permission' }), role), add,
     );
     const body = h('div', {},
-      h('p', { class: 'muted', text: 'Only signed-in Harness accounts can be added. Sharing never includes sessions, tokens or connector credentials. Removal takes effect immediately.' }),
+      h('p', { class: 'muted', text: 'Only signed-in Burrow accounts can be added. Sharing never includes sessions, tokens or connector credentials. Removal takes effect immediately.' }),
       form, error, list,
     );
     openModal({ title: 'Share artifact', content: body });

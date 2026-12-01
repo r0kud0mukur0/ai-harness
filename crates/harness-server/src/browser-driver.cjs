@@ -1,4 +1,4 @@
-// Runs inside the account's VM, never on the Harness API host.
+// Runs inside the account's VM, never on the Burrow API host.
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os=require('node:os'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
 const root=process.cwd(), key=crypto.createHash('sha256').update(root).digest('hex').slice(0,24);
 const socket=process.platform==='win32'?`\\\\.\\pipe\\harness-browser-${key}`:path.join(os.tmpdir(),`harness-browser-${process.getuid?.()||0}-${key}.sock`);
@@ -9,7 +9,7 @@ async function daemon(){
     if(page&&!page.isClosed())return;
     if(opening)return opening;
     opening=(async()=>{
-      let playwright;try{playwright=require(process.env.HARNESS_PLAYWRIGHT_MODULE||'/opt/harness-browser/node_modules/playwright');}catch{throw Error('Install the Harness browser runtime in this VM first. See the browser runtime setup guide.');}
+      let playwright;try{playwright=require(process.env.HARNESS_PLAYWRIGHT_MODULE||'/opt/harness-browser/node_modules/playwright');}catch{throw Error('Install the Burrow browser runtime in this VM first. See the browser runtime setup guide.');}
       const proxy=process.env.HTTPS_PROXY||process.env.HTTP_PROXY;
       context=await playwright.chromium.launchPersistentContext(path.join(os.homedir(),'.local','share','harness-browser',key),{headless:true,...(process.env.HARNESS_BROWSER_EXECUTABLE?{executablePath:process.env.HARNESS_BROWSER_EXECUTABLE}:{}),viewport:{width:1280,height:800},acceptDownloads:false,...(proxy?{proxy:{server:proxy,bypass:'localhost,127.0.0.1,[::1]'}}:{})});
       page=context.pages()[0]||await context.newPage();page.setDefaultTimeout(10000);

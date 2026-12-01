@@ -1,4 +1,4 @@
-//! Standalone egress proxy driven by a TOML file (the Harness server embeds the
+//! Standalone egress proxy driven by a TOML file (the Burrow server embeds the
 //! same proxy with policies from Postgres; this binary is for testing and for
 //! running the proxy on its own).
 //!

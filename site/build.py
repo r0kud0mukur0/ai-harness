@@ -34,7 +34,7 @@ footer {{ margin-top:3rem; color:var(--muted); font-size:.9rem; }}
 </head>
 <body><main>
 {body}
-<footer>AI Harness</footer>
+<footer>Burrow</footer>
 </main></body>
 </html>
 """

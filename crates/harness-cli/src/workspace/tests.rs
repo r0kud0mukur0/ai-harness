@@ -140,7 +140,7 @@ fn every_view_renders_at_narrow_and_normal_sizes_without_terminal_escapes() {
             terminal.draw(|frame| render::render(frame, &mut state)).unwrap();
             let output = terminal.backend().buffer().content.iter().map(|cell| cell.symbol()).collect::<String>();
             assert!(!output.contains('\x1b')); assert!(!output.contains('\x07'));
-            if width >= 40 { assert!(output.contains("Harness")); }
+            if width >= 40 { assert!(output.contains("Burrow")); }
         }
     }
 }
@@ -221,7 +221,7 @@ async fn expired_session_is_fatal_to_workspace_before_more_private_state() {
     let (client, _, server) = fixture(|_| (401, "application/json", json!({"error":{"code":"unauthorized","message":"Expired"}}).to_string())).await;
     let (tx, mut rx) = tokio::sync::mpsc::channel(16);
     transport::effect(client, Config::default(), tx, Effect::Bootstrap).await;
-    assert!(matches!(rx.recv().await.unwrap(), Msg::Fatal(error) if error.contains("harness-cli login"))); server.abort();
+    assert!(matches!(rx.recv().await.unwrap(), Msg::Fatal(error) if error.contains("burrow login"))); server.abort();
 }
 
 #[test]

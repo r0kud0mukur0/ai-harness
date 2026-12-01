@@ -60,7 +60,7 @@ pub async fn grant(State(st):State<AppState>,u:AuthUser,Path(id):Path<Uuid>,Json
     owner(&mut tx,id,u.user.id).await?;
     crate::projects::execution::lock(&mut tx,id,false).await?;
     let member:Option<Uuid>=sqlx::query_scalar("SELECT id FROM users WHERE email=$1 AND NOT disabled AND role IN ('admin','user')").bind(b.email.trim().to_lowercase()).fetch_optional(&mut *tx).await?;
-    let member=member.ok_or_else(||ApiError::BadRequest("No active Harness account has that email".into()))?;
+    let member=member.ok_or_else(||ApiError::BadRequest("No active Burrow account has that email".into()))?;
     if member==u.user.id {return Err(ApiError::BadRequest("The project owner already has access".into()));}
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM conversations WHERE project_id=$1 AND owner_id=$2 AND deleted_at IS NULL AND id=ANY($3)").bind(id).bind(u.user.id).bind(&b.conversation_ids).fetch_one(&mut *tx).await?;
     let unique:std::collections::HashSet<_>=b.conversation_ids.iter().collect();

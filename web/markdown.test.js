@@ -81,8 +81,8 @@ test('renders blockquotes', () => {
 });
 
 test('renders http links with safe rel/target', () => {
-  const html = renderMarkdown('[Harness](https://example.com/a?b=1)');
-  contains(html, '<a href="https://example.com/a?b=1" rel="noopener noreferrer" target="_blank">Harness</a>');
+  const html = renderMarkdown('[Burrow](https://example.com/a?b=1)');
+  contains(html, '<a href="https://example.com/a?b=1" rel="noopener noreferrer" target="_blank">Burrow</a>');
 });
 
 test('rejects javascript links', () => {

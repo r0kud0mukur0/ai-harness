@@ -197,7 +197,7 @@ export function shareDialog(conversation) {
   function render(share) {
     if (!share) {
       body.replaceChildren(
-        h('p', { class: 'muted', text: 'Anyone who can reach this Harness site and has the link can read a snapshot of this chat. Later messages are not included unless you update the link.' }),
+        h('p', { class: 'muted', text: 'Anyone who can reach this Burrow site and has the link can read a snapshot of this chat. Later messages are not included unless you update the link.' }),
         h('div', { class: 'modal-actions' },
           h('button', { class: 'btn primary', type: 'button', text: 'Create link', onclick: () => create() }),
         ),

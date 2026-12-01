@@ -21,7 +21,7 @@ the conversations vertically. Layout is local to the current browser window.
 ## VM requirements
 
 Files, changes, terminals and the agent browser require an active **VM project**,
-VM tools enabled for the account, and a configured Harness sandbox provisioner.
+VM tools enabled for the account, and a configured Burrow sandbox provisioner.
 They never fall back to executing on the API server. Connected-agent projects
 currently report that interactive panels are unavailable; existing agent chat
 tools continue to work.
@@ -57,7 +57,7 @@ sudo /opt/harness-browser/node_modules/.bin/playwright install-deps chromium
 Chromium downloads belong to the sandboxd user's home. Installing the browser
 only in root's home will not make it available to that user. Follow the
 [Playwright browser installation instructions](https://playwright.dev/docs/browsers)
-when updating the pinned runtime. Harness does not download runtime packages
+when updating the pinned runtime. Burrow does not download runtime packages
 when a user clicks the Browser panel.
 
 Each project shares one browser between the agent and its panel, with its own

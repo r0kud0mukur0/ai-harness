@@ -93,14 +93,14 @@ def execute(argv, text, cwd, timeout):
 
 def local_answer(prompt, timeout=230):
     config_path=Path.home()/".local/state/harness/bridge.json"
-    if not config_path.is_file():raise RuntimeError("Open a Harness project Terminal once to enable the local model bridge.")
+    if not config_path.is_file():raise RuntimeError("Open a Burrow project Terminal once to enable the local model bridge.")
     config=json.loads(config_path.read_text())
     request=urllib.request.Request(config["url"],data=json.dumps({"prompt":prompt}).encode(),
                                    headers={"Authorization":"Bearer "+config["token"],"Content-Type":"application/json"})
     try:
         with urllib.request.urlopen(request,timeout=max(1,timeout)) as response:return json.load(response)["text"]
     except urllib.error.HTTPError as error:
-        raise RuntimeError("Local model bridge returned HTTP %s. Reopen a Harness project terminal to renew access." % error.code)
+        raise RuntimeError("Local model bridge returned HTTP %s. Reopen a Burrow project terminal to renew access." % error.code)
 
 
 def workspace():

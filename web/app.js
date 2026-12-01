@@ -215,7 +215,7 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 function setDocumentTitle(title) {
-  document.title = title ? `${title} · Self-Hosted Harness` : 'Self-Hosted Harness';
+  document.title = title ? `${title} · Burrow` : 'Burrow';
 }
 
 function setAuthMode(mode) {
@@ -299,7 +299,7 @@ function followLearning() {
   if(window.parent!==window || document.querySelector('.chat-pane-frame'))return;
   stopLearning = startLearningEvents((card, kind) => {
     if (card.conversation_id && card.conversation_id === chat.conversationId) chat.addLearned(card);
-    else if (kind === 'learning.learned' && card.status === 'pending') toast('Harness has something to remember that needs your approval (Settings → Memory & skills).', 'info');
+    else if (kind === 'learning.learned' && card.status === 'pending') toast('Burrow has something to remember that needs your approval (Settings → Memory & skills).', 'info');
   });
 }
 
@@ -625,7 +625,7 @@ function openTools() {
     ['Create', 'artifacts-btn', 'Documents & boards', 'Write, sketch, or work with a spreadsheet'],
     ['Organize', 'knowledge-btn', 'Reference documents', 'Give your chats useful sources'],
     ['Automate', 'jobs-btn', 'Scheduled tasks', 'Run useful work on a schedule'],
-    ['Automate', 'activity-btn', 'Activity', 'See what Harness has been doing'],
+    ['Automate', 'activity-btn', 'Activity', 'See what Burrow has been doing'],
     ['Connect', 'mcp-btn', 'Integrations', 'Connect apps, browse skills and manage requests'],
   ];
   const search = h('input', {type:'search', placeholder:'Find a tool…', 'aria-label':'Search tools'});

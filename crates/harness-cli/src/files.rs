@@ -690,8 +690,8 @@ mod tests {
         assert_eq!(format!("{:#}", disabled(e, false)), DISABLED);
         let e = anyhow::anyhow!("not found (404 Not Found)");
         assert!(format!("{:#}", disabled(e, true)).starts_with("not found (or files and knowledge bases are disabled"));
-        let e = anyhow::anyhow!("no Harness user has that email (400 Bad Request)");
-        assert_eq!(format!("{:#}", disabled(e, false)), "no Harness user has that email (400 Bad Request)");
+        let e = anyhow::anyhow!("no Burrow user has that email (400 Bad Request)");
+        assert_eq!(format!("{:#}", disabled(e, false)), "no Burrow user has that email (400 Bad Request)");
     }
 
     #[test]

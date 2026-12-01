@@ -3,7 +3,7 @@ name = "harness-server"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Harness platform server: accounts, chat, runs, agents"
+description = "Burrow platform server: accounts, chat, runs, agents"
 
 [[bin]]
 name = "harness"

@@ -390,7 +390,7 @@ pub async fn test_push(State(st): State<AppState>, u: AuthUser) -> ApiResult<Jso
     let item = inbox::deliver(
         &st,
         u.user.id,
-        NewItem { kind: "notice", title: "Test notification", body: "Push from Harness works.", conversation_id: None, run_id: None, schedule_id: None },
+        NewItem { kind: "notice", title: "Test notification", body: "Push from Burrow works.", conversation_id: None, run_id: None, schedule_id: None },
         false,
     )
     .await?;

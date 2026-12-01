@@ -194,7 +194,7 @@ async fn register(admin: bool, meta: &AuthMeta, redirect: &str) -> anyhow::Resul
         .await?
         .post(url)
         .json(&json!({
-            "client_name": "Self-Hosted Harness",
+            "client_name": "Burrow",
             "redirect_uris": [redirect],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
@@ -203,7 +203,7 @@ async fn register(admin: bool, meta: &AuthMeta, redirect: &str) -> anyhow::Resul
         .send()
         .await?;
     if !r.status().is_success() {
-        bail!("the service refused to register Harness ({})", r.status());
+        bail!("the service refused to register Burrow ({})", r.status());
     }
     let v: Value = r.json().await?;
     let id = v["client_id"].as_str().context("registration returned no client_id")?.to_string();
@@ -229,7 +229,7 @@ pub async fn start(st: &AppState, user: &crate::accounts::User, s: &ServerRow, a
         bail!("only your own connectors can be signed in to");
     }
     let sealer = sealer(st)?;
-    let redirect = redirect_uri().context("set HARNESS_PUBLIC_URL so the sign-in page can return to Harness")?;
+    let redirect = redirect_uri().context("set HARNESS_PUBLIC_URL so the sign-in page can return to Burrow")?;
     let mcp = http_url(s)?;
     let admin = user.is_admin();
     let meta = discover(admin, &mcp).await?;
@@ -338,7 +338,7 @@ pub async fn finish(st: &AppState, state: &str, code: &str) -> anyhow::Result<St
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    let row = row.context("this sign-in link expired or was already used; start again from Harness")?;
+    let row = row.context("this sign-in link expired or was already used; start again from Burrow")?;
     let verifier = open(sealer, row.owner_id, &format!("mcp_oauth_verifier:{}", row.server_id), &row.pending_nonce, &row.pending_verifier)?
         .context("sign-in state is incomplete; start again")?;
     let client_secret = open(sealer, row.owner_id, &format!("mcp_oauth_client:{}", row.server_id), &row.client_nonce, &row.client_secret)?;

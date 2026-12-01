@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Harness Meet Companion",
+  "name": "Burrow Meet Companion",
   "version": "0.1.0",
-  "description": "Explicitly capture selected live captions from your own Google Meet tab into Harness.",
+  "description": "Explicitly capture selected live captions from your own Google Meet tab into Burrow.",
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": [
     "https://*/*",
@@ -14,6 +14,6 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Harness Meet Companion"
+    "default_title": "Burrow Meet Companion"
   }
 }

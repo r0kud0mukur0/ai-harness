@@ -61,7 +61,7 @@ pub async fn list_shares(State(st): State<AppState>, u: AuthUser, headers: Heade
     Ok(Json(json!({ "data": data })))
 }
 
-/// No Harness sign-in: the link is the credential (Cloudflare Access still gates the site).
+/// No Burrow sign-in: the link is the credential (Cloudflare Access still gates the site).
 pub async fn read_shared(State(st): State<AppState>, Path(token): Path<String>) -> ApiResult<Response> {
     if !token.starts_with("hsh_") || token.len() > 100 {
         return Err(ApiError::NotFound);

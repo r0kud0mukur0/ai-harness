@@ -1,7 +1,7 @@
-//! `harness-cli agent [dir]`: a remote-controllable coding agent.
+//! `burrow agent [dir]`: a remote-controllable coding agent.
 //!
 //! The model runs on the server; its tools run here, in `dir`. The session is
-//! a normal Harness conversation marked "remote: <host>", so the iPhone and web
+//! a normal Burrow conversation marked "remote: <host>", so the iPhone and web
 //! apps can watch it live, send messages, stop it and answer approvals. This
 //! terminal does all of that too.
 //!
@@ -130,7 +130,7 @@ pub async fn run(cfg: &mut Config, a: AgentArgs) -> anyhow::Result<()> {
     cfg.save()?;
 
     eprintln!(
-        "{BOLD}Harness agent{RESET} on {CYAN}{host}{RESET} in {}\n{DIM}mode {mode}: {}. Watch and steer it from the Harness app (Remote sessions).\n\
+        "{BOLD}Burrow agent{RESET} on {CYAN}{host}{RESET} in {}\n{DIM}mode {mode}: {}. Watch and steer it from the Burrow app (Remote sessions).\n\
          Type a message. /mode ask|edits|yolo, /stop (or Ctrl-C) stops the agent, /exit quits.{RESET}",
         root.display(),
         mode_hint(&mode)
@@ -249,7 +249,7 @@ pub async fn run(cfg: &mut Config, a: AgentArgs) -> anyhow::Result<()> {
         }
     }
     stop.cancel();
-    eprintln!("{DIM}(agent stopped; the session stays in the app. `harness-cli agent -c` continues it here){RESET}");
+    eprintln!("{DIM}(agent stopped; the session stays in the app. `burrow agent -c` continues it here){RESET}");
     Ok(())
 }
 

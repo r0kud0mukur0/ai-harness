@@ -1,6 +1,6 @@
 // Google sign-in with PKCE. The server is both the OIDC client and the
 // authorization server for the web app, so the browser only sees short-lived
-// Harness codes.
+// Burrow codes.
 
 import { request } from './api.js';
 import { browserName } from './ui.js';
@@ -36,7 +36,7 @@ function errorMessage(code, description) {
     case 'access_denied':
       return 'This Google account is not allowed to sign in.';
     case 'invite_required':
-      return 'No Harness account for this Google account yet. Ask for an invite, then use “Have an invite?” and Continue with Google.';
+      return 'No Burrow account for this Google account yet. Ask for an invite, then use “Have an invite?” and Continue with Google.';
     case 'account_disabled':
       return 'This account is disabled.';
     case 'pending_approval':

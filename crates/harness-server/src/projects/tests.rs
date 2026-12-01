@@ -197,7 +197,7 @@ async fn map_tool_cannot_select_project_or_run_without_one() {
 async fn connection_probe_requires_network_gate_but_no_account() {
     let _guard=db::TEST_FIXTURES.read().await;let Some(db)=at::pool().await else{return};
     let direct=serve(api::router(state(&db).await)).await;let client=reqwest::Client::new();
-    let probe:Value=client.get(format!("{}/v1/connection",direct.url)).send().await.unwrap().json().await.unwrap();assert_eq!(probe["connection_probe"],1);assert_eq!(probe["name"],"AI Harness");assert_eq!(client.get(format!("{}/v1/me",direct.url)).send().await.unwrap().status(),401);
+    let probe:Value=client.get(format!("{}/v1/connection",direct.url)).send().await.unwrap().json().await.unwrap();assert_eq!(probe["connection_probe"],1);assert_eq!(probe["name"],"Burrow");assert_eq!(client.get(format!("{}/v1/me",direct.url)).send().await.unwrap().status(),401);
     let mut st=state(&db).await;Arc::get_mut(&mut st.0).unwrap().access=Some(crate::access::AccessVerifier::new(crate::config::AccessConfig{team_domain:"http://127.0.0.1:1".into(),audience:"fixture".into()},reqwest::Client::new()));
     let access=serve(api::router(st)).await;assert_eq!(client.get(format!("{}/v1/info",access.url)).send().await.unwrap().status(),200);assert_eq!(client.get(format!("{}/v1/connection",access.url)).send().await.unwrap().status(),401);
     let mut st=state(&db).await;Arc::get_mut(&mut st.0).unwrap().access=Some(crate::access::AccessVerifier::new(crate::config::AccessConfig{team_domain:"http://127.0.0.1:1".into(),audience:"fixture".into()},reqwest::Client::new()));

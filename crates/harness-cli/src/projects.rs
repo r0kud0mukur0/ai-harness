@@ -56,7 +56,7 @@ pub enum Projects {
     },
     /// List project members and chat visibility
     Members { id: Uuid },
-    /// Share with an existing Harness account (updates an existing grant)
+    /// Share with an existing Burrow account (updates an existing grant)
     Share {
         id: Uuid,
         email: String,

@@ -61,8 +61,8 @@ export function openMeetings(options = {}) {
     const dialog = openModal({
       title: 'Pair the browser companion',
       content: h('div', {},
-        h('p', { text: 'This capture token is shown once and expires within 8 hours. Paste it only into the Harness extension popup, never into the Meet page.' }),
-        h('p', { class: 'muted small', text: 'The extension will ask to connect only to this Harness origin. Then open your own Meet tab, enable captions, select Start, and select the captions area.' }),
+        h('p', { text: 'This capture token is shown once and expires within 8 hours. Paste it only into the Burrow extension popup, never into the Meet page.' }),
+        h('p', { class: 'muted small', text: 'The extension will ask to connect only to this Burrow origin. Then open your own Meet tab, enable captions, select Start, and select the captions area.' }),
         field,
         h('div', { class: 'modal-actions' },
           h('button', { class: 'btn primary', type: 'button', text: 'Copy pairing JSON', onclick: async () => {
@@ -434,8 +434,8 @@ export function openMeetings(options = {}) {
 
   detail.append(h('div', { class: 'meetings-empty' },
     h('h2', { text: 'Turn meeting captions into useful notes' }),
-    h('ol', {}, h('li', { text: 'Create a meeting here.' }), h('li', { text: 'Choose Start / pair to connect the Harness browser companion.' }), h('li', { text: 'Turn on captions in your Google Meet tab, then choose Start in the companion and select the captions area.' })),
-    h('p', { class: 'muted', text: 'Harness reads the captions you select. It does not record audio or receive your Google password.' }),
+    h('ol', {}, h('li', { text: 'Create a meeting here.' }), h('li', { text: 'Choose Start / pair to connect the Burrow browser companion.' }), h('li', { text: 'Turn on captions in your Google Meet tab, then choose Start in the companion and select the captions area.' })),
+    h('p', { class: 'muted', text: 'Burrow reads the captions you select. It does not record audio or receive your Google password.' }),
   ));
   loadList();
   return modal;

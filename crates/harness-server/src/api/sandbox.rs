@@ -295,7 +295,7 @@ pub struct OauthCallback {
     error_description: Option<String>,
 }
 
-/// The provider sends the browser here. No Harness session is needed: the
+/// The provider sends the browser here. No Burrow session is needed: the
 /// single-use state value identifies the sign-in.
 pub async fn mcp_oauth_callback(State(st): State<AppState>, axum::extract::Query(q): axum::extract::Query<OauthCallback>) -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -305,7 +305,7 @@ pub async fn mcp_oauth_callback(State(st): State<AppState>, axum::extract::Query
         (Some(state), Some(code), None) => match crate::mcp_oauth::finish(&st, state, code).await {
             Ok(name) => {
                 connected = Some(name.clone());
-                (format!("Connected {name}"), "You can close this page and go back to Harness.".to_string())
+                (format!("Connected {name}"), "You can close this page and go back to Burrow.".to_string())
             }
             Err(e) => ("Sign-in failed".to_string(), format!("{e:#}")),
         },

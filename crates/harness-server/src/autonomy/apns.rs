@@ -2,7 +2,7 @@
 //! signed with the team's .p8 key) over HTTP/2.
 //!
 //! Env: `HARNESS_APNS_KEY_FILE` (the AuthKey_XXXX.p8), `HARNESS_APNS_KEY_ID`
-//! (10 chars, from the key's name), `HARNESS_APNS_TEAM_ID` (default the Harness
+//! (10 chars, from the key's name), `HARNESS_APNS_TEAM_ID` (default the Burrow
 //! team), `HARNESS_APNS_TOPIC` (the app's bundle id). Each device row says
 //! whether its token is for the sandbox (debug builds) or production
 //! (TestFlight / App Store) gateway.

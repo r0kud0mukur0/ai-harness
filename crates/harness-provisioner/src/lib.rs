@@ -1,4 +1,4 @@
-//! Per-user Proxmox sandboxes for the Harness platform.
+//! Per-user Proxmox sandboxes for the Burrow platform.
 //!
 //! * [`pve`]: thin Proxmox REST client (API token, pinned certificate,
 //!   UPID polling, per-guest locks).

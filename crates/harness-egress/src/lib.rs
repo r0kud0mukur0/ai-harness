@@ -1,4 +1,4 @@
-//! Egress proxy for Harness sandboxes.
+//! Egress proxy for Burrow sandboxes.
 //!
 //! Sandboxes sit on an isolated L2 network (`agentnet`) whose only reachable
 //! host is the AI VM at 10.88.0.1; the VM does not forward packets. This proxy,

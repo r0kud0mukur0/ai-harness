@@ -53,7 +53,7 @@ async function load() {
   const date = formatDate(data?.shared_at);
   titleEl.textContent = title;
   metaEl.textContent = date ? `Shared by ${owner} · ${date}` : `Shared by ${owner}`;
-  document.title = `${title} · Self-Hosted Harness`;
+  document.title = `${title} · Burrow`;
   statusEl.hidden = true;
 
   listEl.replaceChildren();

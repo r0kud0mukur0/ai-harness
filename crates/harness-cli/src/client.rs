@@ -1,4 +1,4 @@
-//! HTTP client for the Harness API (docs/API.md).
+//! HTTP client for the Burrow API (docs/API.md).
 //!
 //! Probe the configured origin without credentials before choosing direct or
 //! configured Access headers. Account identity and the server URL never change.
@@ -112,7 +112,7 @@ impl Client {
             v.set_sensitive(true);
             headers.insert("CF-Access-Client-Secret", v);
         }
-        let ua = format!("harness-cli/{}", env!("CARGO_PKG_VERSION"));
+        let ua = format!("burrow/{}", env!("CARGO_PKG_VERSION"));
         let build = |timeout: Option<Duration>| {
             let mut b = reqwest::Client::builder()
                 .user_agent(ua.clone())
@@ -158,7 +158,7 @@ impl Client {
                 bytes.extend_from_slice(&chunk);
             }
             let value: Value = serde_json::from_slice(&bytes).ok()?;
-            (value["name"] == "AI Harness" && value["connection_probe"] == 1).then_some(value["tailscale"].as_bool().unwrap_or(false))
+            (is_server_name(&value["name"]) && value["connection_probe"] == 1).then_some(value["tailscale"].as_bool().unwrap_or(false))
         }.await;
         *route = Some(Route { checked: Instant::now(), direct: probe.is_some(), tailscale: probe == Some(true) });
         probe.is_some()
@@ -321,6 +321,12 @@ async fn bounded_json(response: reqwest::Response) -> anyhow::Result<Value> {
     Ok(value)
 }
 
+/// The name a server reports at `/v1/connection`; servers from before the
+/// rename to Burrow report "AI Harness".
+pub(crate) fn is_server_name(name: &Value) -> bool {
+    matches!(name.as_str(), Some("Burrow" | "AI Harness"))
+}
+
 fn connect_error(base: &str, e: reqwest::Error) -> anyhow::Error {
     if e.is_connect() || e.is_timeout() {
         anyhow::anyhow!("can't reach {base}: {e}")
@@ -338,7 +344,7 @@ async fn check(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
         let to = resp.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or("");
         if to.contains("cloudflareaccess.com") {
             bail!(
-                "Cloudflare Access stopped the request: set or fix the service token with `harness-cli login --service-token`"
+                "Cloudflare Access stopped the request: set or fix the service token with `burrow login --service-token`"
             );
         }
         bail!("unexpected redirect ({status}) to {to}");
@@ -353,12 +359,12 @@ async fn check(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
         bail!("the server only accepts Tailscale connections: use its .ts.net address with Tailscale on");
     }
     match status {
-        StatusCode::UNAUTHORIZED => bail!("not signed in or the session expired: run `harness-cli login` ({msg})"),
+        StatusCode::UNAUTHORIZED => bail!("not signed in or the session expired: run `burrow login` ({msg})"),
         StatusCode::FORBIDDEN if text.contains("password_change_required") => {
-            bail!("your admin set a temporary password: run `harness-cli passwd` to choose your own")
+            bail!("your admin set a temporary password: run `burrow passwd` to choose your own")
         }
         StatusCode::FORBIDDEN if text.contains("<html") || text.contains("cloudflare") => {
-            bail!("Cloudflare Access refused the service token: check it with `harness-cli login --service-token`")
+            bail!("Cloudflare Access refused the service token: check it with `burrow login --service-token`")
         }
         _ => bail!("{msg} ({status})"),
     }

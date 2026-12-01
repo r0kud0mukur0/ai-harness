@@ -1,9 +1,9 @@
-# Public demo server overlay: adds Caddy in front of AI Harness for automatic HTTPS.
+# Public demo server overlay: adds Caddy in front of Burrow for automatic HTTPS.
 #
 # Use from the repository's deploy/ directory together with the base file:
 #   docker compose -f compose.yml -f digitalocean/compose.demo.yml up -d
 #
-# The base compose file publishes AI Harness on 127.0.0.1:3100 only. Caddy is the
+# The base compose file publishes Burrow on 127.0.0.1:3100 only. Caddy is the
 # one service that listens on the internet (ports 80 and 443), gets a Let's Encrypt
 # certificate for DEMO_DOMAIN and forwards to the server over the private network.
 services:

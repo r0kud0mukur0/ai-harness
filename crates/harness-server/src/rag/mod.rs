@@ -290,7 +290,7 @@ impl Rag {
         let pages = tokio::task::spawn_blocking(move || extract::extract(format, &bytes)).await??;
         let text = pages.join("\n\u{c}\n");
         if text.trim().is_empty() {
-            bail!("no text found in this file (a scanned PDF needs OCR, which Harness does not do yet)");
+            bail!("no text found in this file (a scanned PDF needs OCR, which Burrow does not do yet)");
         }
         let pieces = extract::chunk(&pages, self.cfg.chunk_chars, self.cfg.chunk_overlap)?;
         let mut vectors = Vec::with_capacity(pieces.len());

@@ -1,4 +1,4 @@
-//! The agent tools, executed on this computer for `harness-cli agent`.
+//! The agent tools, executed on this computer for `burrow agent`.
 //!
 //! File tools are confined to the session directory (a path that leaves it is
 //! refused). Shell commands run in that directory with the system shell;

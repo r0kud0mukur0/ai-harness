@@ -258,7 +258,7 @@ export class Remote {
       h('span', { class: 'remote-bar-text' },
         h('strong', { text: `Remote: ${s.host}` }),
         h('span', { class: 'remote-cwd', text: s.cwd }),
-        h('span', { class: 'remote-state', text: s.online ? 'online' : `offline · last seen ${ago(s.last_seen_at)} — run harness-cli agent -c there` }),
+        h('span', { class: 'remote-state', text: s.online ? 'online' : `offline · last seen ${ago(s.last_seen_at)} — run burrow agent -c there` }),
       ),
       clear,
       select,

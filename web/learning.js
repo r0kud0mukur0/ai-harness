@@ -217,7 +217,7 @@ export function openLearning({ onChanged, page = false } = {}) {
     const rest = (recent?.data || []).filter((c) => c.status !== 'pending');
     buttons.get('learned').textContent = p.length ? `Learned (${p.length})` : 'Learned';
     const out = [];
-    out.push(h('p', { class: 'muted small', text: 'What Harness saved or proposed from your chats. Anything learned from web pages or other outside content waits here for your approval.' }));
+    out.push(h('p', { class: 'muted small', text: 'What Burrow saved or proposed from your chats. Anything learned from web pages or other outside content waits here for your approval.' }));
     if (p.length) {
       out.push(h('h3', { class: 'sub', text: 'Waiting for approval' }));
       for (const c of p) out.push(cardNode(c, changed));
@@ -284,7 +284,7 @@ export function openLearning({ onChanged, page = false } = {}) {
     const live = active?.data || [];
     const archived = (all?.data || []).filter((s) => s.state === 'archived');
     const out = [h('div', { class: 'skills-top' },
-      h('p', { class: 'muted small', text: 'Procedures Harness has learned. Every change is versioned and can be rolled back.' }),
+      h('p', { class: 'muted small', text: 'Procedures Burrow has learned. Every change is versioned and can be rolled back.' }),
       h('button', { class: 'btn small', type: 'button', text: 'New skill', onclick: () => skillEditor(null) }),
     )];
     if (!live.length) out.push(h('p', { class: 'muted small', text: 'No skills yet.' }));
@@ -469,9 +469,9 @@ export function openLearning({ onChanged, page = false } = {}) {
       }
     } });
     panel.replaceChildren(
-      toggle('memory_enabled', 'Use memory and skills', 'Relevant memories and skills are added to each chat, and Harness can save new ones.'),
-      toggle('review_enabled', 'Learn in the background', 'After some turns, Harness looks back over the chat for things worth keeping. It only runs when the model is idle.'),
-      toggle('auto_apply', 'Save without asking', 'When off, everything Harness learns waits for your approval. Learning from outside content always waits.'),
+      toggle('memory_enabled', 'Use memory and skills', 'Relevant memories and skills are added to each chat, and Burrow can save new ones.'),
+      toggle('review_enabled', 'Learn in the background', 'After some turns, Burrow looks back over the chat for things worth keeping. It only runs when the model is idle.'),
+      toggle('auto_apply', 'Save without asking', 'When off, everything Burrow learns waits for your approval. Learning from outside content always waits.'),
       h('div', { class: 'option-row' },
         h('div', {},
           h('div', { text: 'Curator' }),

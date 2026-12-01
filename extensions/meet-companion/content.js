@@ -50,10 +50,10 @@
   const control = document.createElement('div');
   control.className = 'control';
   control.setAttribute('role', 'region');
-  control.setAttribute('aria-label', 'Harness caption capture');
+  control.setAttribute('aria-label', 'Burrow caption capture');
   const title = document.createElement('div');
   title.className = 'title';
-  title.textContent = 'Harness Meet Companion';
+  title.textContent = 'Burrow Meet Companion';
   const status = document.createElement('div');
   status.className = 'status';
   status.setAttribute('role', 'status');
@@ -90,7 +90,7 @@
     for (const value of [parentButton, backButton, confirmButton, cancelButton]) value.hidden = !selecting;
     selectButton.hidden = selecting || !started;
     stopButton.hidden = !started && !capturing;
-    title.textContent = capturing ? 'Harness capturing captions' : 'Harness Meet Companion';
+    title.textContent = capturing ? 'Burrow capturing captions' : 'Burrow Meet Companion';
   }
 
   function normalizedMeetUrl(value) {
@@ -289,7 +289,7 @@
 
   function updateQueueStatus(prefix = '') {
     const suffix = `${queue.length} unsent · ${dropped} dropped/invalid`;
-    setStatus(`${prefix || (capturing ? 'Harness capturing captions' : 'Capture paused')} · ${suffix}`, dropped > 0 || queue.length > 0);
+    setStatus(`${prefix || (capturing ? 'Burrow capturing captions' : 'Capture paused')} · ${suffix}`, dropped > 0 || queue.length > 0);
   }
 
   function restoreBatch(batch) {
@@ -395,7 +395,7 @@
       setStatus('Stopped and revoked. No captions are capturing.');
     } catch (error) {
       if (stoppedSession !== sessionId) return;
-      setStatus(`Stopped locally, but Harness could not confirm revocation: ${error.message} Use Stop/revoke in Harness.`, true);
+      setStatus(`Stopped locally, but Burrow could not confirm revocation: ${error.message} Use Stop/revoke in Burrow.`, true);
     }
   });
 
@@ -405,7 +405,7 @@
         pairedUrl = normalizedMeetUrl(location.href);
         if (message.meetUrl !== pairedUrl) throw new Error('The active Meet URL changed. Start again.');
         expiresAt = new Date(message.expiresAt).getTime();
-        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error('Pairing expired. Start again in Harness.');
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error('Pairing expired. Start again in Burrow.');
         if (typeof message.sessionId !== 'string' || !message.sessionId) throw new Error('Start a fresh capture from the extension popup.');
         localStop();
         sessionId = message.sessionId;
@@ -424,7 +424,7 @@
     if (!started) return;
     if (Date.now() >= expiresAt) {
       chrome.runtime.sendMessage({ type: 'expire', sessionId }).catch(() => {});
-      localStop('Capture expired. Pair again from Harness to restart.');
+      localStop('Capture expired. Pair again from Burrow to restart.');
       return;
     }
     let currentUrl = '';

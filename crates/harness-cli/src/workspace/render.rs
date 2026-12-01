@@ -38,7 +38,7 @@ pub fn render(frame: &mut Frame, state: &mut State) {
     let palette = Palette::new();
     let area = frame.area();
     if area.width < 24 || area.height < 5 {
-        frame.render_widget(Paragraph::new("Harness\nEnlarge the terminal · Ctrl+Q detaches").alignment(Alignment::Center), area);
+        frame.render_widget(Paragraph::new("Burrow\nEnlarge the terminal · Ctrl+Q detaches").alignment(Alignment::Center), area);
         return;
     }
     let composer_height = if state.view == View::Chat { composer_height(state, area.width.saturating_sub(4), area.height) } else { 0 };
@@ -83,7 +83,7 @@ pub fn render(frame: &mut Frame, state: &mut State) {
     let shortcuts = match state.view {
         View::Projects => "↑/↓ select · Enter open · /project-new NAME · Esc back",
         View::ProjectChats => "Enter resume · n new chat · m map · PgDn next page · Esc back",
-        View::ProjectMap => "↑/↓ scroll · Esc back · harness-cli projects --help for edits",
+        View::ProjectMap => "↑/↓ scroll · Esc back · burrow projects --help for edits",
         View::Chat if area.width < 110 => "Enter send · Ctrl+J newline · /chats · /help · Ctrl+C stop",
         View::Chat => "Enter send · Alt+Enter/Ctrl+J newline · PgUp/PgDn scroll · Ctrl+C stop/back · F1 help · /quit detach",
         View::Chats => "Type to search · ↑/↓ select · Enter resume · PgDn next page · Ctrl+N new · Esc back",
@@ -101,7 +101,7 @@ fn render_header(frame: &mut Frame, state: &State, area: Rect, palette: Palette)
     let account = if state.account.is_empty() { "checking account".into() } else { clean(&state.account) };
     let connection = if state.connected { "live" } else { "offline / reconnecting" };
     let first = Line::from(vec![
-        Span::styled("Harness", palette.accent()),
+        Span::styled("Burrow", palette.accent()),
         Span::raw("  "),
         Span::raw(account),
         Span::styled(format!("  ·  {}  ·  {connection}", clean(&state.server)), palette.muted()),
@@ -193,7 +193,7 @@ fn render_models(frame: &mut Frame, state: &State, area: Rect, palette: Palette)
 
 fn render_workspaces(frame: &mut Frame, state: &State, area: Rect, palette: Palette) {
     if state.workspaces.is_empty() {
-        frame.render_widget(Paragraph::new("No remote workspaces. Create one with `harness-cli agent` outside this UI.\nThis workspace browser never starts a local agent."), area);
+        frame.render_widget(Paragraph::new("No remote workspaces. Create one with `burrow agent` outside this UI.\nThis workspace browser never starts a local agent."), area);
         return;
     }
     let items = state.workspaces.iter().map(|remote| workspace_line(remote, palette)).collect::<Vec<_>>();
@@ -281,7 +281,7 @@ fn render_connectors(frame: &mut Frame, state: &State, area: Rect, palette: Pale
     };
     let mut selected = ListState::default(); selected.select(Some(state.selected_item.min(tasks.len().saturating_sub(1))));
     frame.render_stateful_widget(List::new(tasks).block(Block::default().title(" Tasks ")).highlight_style(palette.accent()), rows[1], &mut selected);
-    frame.render_widget(Paragraph::new("Read-only. Details: harness-cli mcp task get <id>\nManage: harness-cli mcp --help · Approvals: /approvals").style(palette.muted()), rows[2]);
+    frame.render_widget(Paragraph::new("Read-only. Details: burrow mcp task get <id>\nManage: burrow mcp --help · Approvals: /approvals").style(palette.muted()), rows[2]);
 }
 
 fn render_files(frame: &mut Frame, state: &State, area: Rect, palette: Palette) {
@@ -301,7 +301,7 @@ fn render_files(frame: &mut Frame, state: &State, area: Rect, palette: Palette) 
         selected.select(Some(state.selected_item.min(files.len() - 1)));
         frame.render_stateful_widget(List::new(files).highlight_style(palette.accent()).highlight_symbol("› "), rows[0], &mut selected);
     }
-    frame.render_widget(Paragraph::new("Read-only. Details: harness-cli file get <id>\nUpload/download/delete: harness-cli file --help").style(palette.muted()), rows[1]);
+    frame.render_widget(Paragraph::new("Read-only. Details: burrow file get <id>\nUpload/download/delete: burrow file --help").style(palette.muted()), rows[1]);
 }
 
 fn render_projects(frame: &mut Frame, state: &State, area: Rect, palette: Palette) {
@@ -344,7 +344,7 @@ fn render_help(frame: &mut Frame, state: &State, area: Rect, palette: Palette) {
         ("Recovery", "Ctrl+R retries; sends reuse the same idempotency key"),
         ("Activity", "Ctrl+E expands/collapses concise tool arguments and output"),
         ("Detach", "/exit, /quit or Ctrl+Q keeps remote work running; unsent drafts require confirmation"),
-        ("Detailed CLI", "harness-cli --help · harness-cli mcp --help · harness-cli file --help"),
+        ("Detailed CLI", "harness-cli --help · burrow mcp --help · burrow file --help"),
     ];
     let lines = help.into_iter().flat_map(|(name, text)| vec![
         Line::from(Span::styled(name, palette.accent())),
