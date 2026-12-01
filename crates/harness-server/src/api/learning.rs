@@ -195,12 +195,24 @@ pub async fn delete_memory(State(st): State<AppState>, u: AuthUser, Path(id): Pa
 pub struct SkillsQuery {
     #[serde(default)]
     archived: bool,
+    /// Leave out each skill's body and metadata (list screens; hundreds of skills stay small).
+    #[serde(default)]
+    summary: bool,
 }
 
 pub async fn list_skills(State(st): State<AppState>, u: AuthUser, Query(q): Query<SkillsQuery>) -> ApiResult<Json<Value>> {
     let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
     let data = skills::list(&mut tx, q.archived).await?;
     tx.commit().await?;
+    let mut data = serde_json::to_value(data).map_err(|e| ApiError::Internal(e.into()))?;
+    if q.summary {
+        for s in data.as_array_mut().into_iter().flatten() {
+            if let Some(o) = s.as_object_mut() {
+                o.remove("body");
+                o.remove("metadata");
+            }
+        }
+    }
     Ok(Json(json!({ "data": data })))
 }
 
@@ -488,4 +500,72 @@ pub async fn experiments(State(st): State<AppState>, u: AuthUser, Query(q): Quer
     let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',e.id,'conversation_id',e.conversation_id,'project_id',e.project_id,'card_id',e.card_id,'created_at',e.created_at,'evidence',e.evidence) FROM learning_experiments e WHERE ($1::uuid IS NULL OR e.card_id=$1) ORDER BY created_at DESC LIMIT 50").bind(q.card_id).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!({"data":rows})))
+}
+
+// ---------- built-in skill catalog ----------
+//
+// A folder of ready-made skills the server offers to every user
+// (`HARNESS_SKILL_CATALOG_DIR`, laid out as `<source>/<skill>/SKILL.md` with an
+// `index.json` listing them). Adding one copies its SKILL.md into the user's own
+// skills, where it can be edited like any other.
+
+fn catalog_dir() -> Option<std::path::PathBuf> {
+    std::env::var("HARNESS_SKILL_CATALOG_DIR").ok().filter(|s| !s.trim().is_empty()).map(std::path::PathBuf::from)
+}
+
+fn catalog_index() -> ApiResult<Vec<Value>> {
+    let Some(dir) = catalog_dir() else { return Ok(Vec::new()) };
+    let raw = match std::fs::read_to_string(dir.join("index.json")) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(ApiError::Internal(e.into())),
+    };
+    let v: Value = serde_json::from_str(&raw).map_err(|e| ApiError::Internal(e.into()))?;
+    Ok(v["skills"].as_array().cloned().unwrap_or_default())
+}
+
+#[derive(Deserialize)]
+pub struct CatalogQuery {
+    q: Option<String>,
+}
+
+pub async fn skill_catalog(State(st): State<AppState>, u: AuthUser, Query(q): Query<CatalogQuery>) -> ApiResult<Json<Value>> {
+    let mut tx = db::tenant_tx(&st.db, u.user.id).await?;
+    let mine: std::collections::HashSet<String> = skills::list(&mut tx, true).await?.into_iter().map(|s| s.name).collect();
+    tx.commit().await?;
+    let needle = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+    let data: Vec<Value> = catalog_index()?
+        .into_iter()
+        .filter(|e| {
+            needle.as_ref().is_none_or(|n| {
+                e["name"].as_str().unwrap_or("").to_lowercase().contains(n) || e["description"].as_str().unwrap_or("").to_lowercase().contains(n)
+            })
+        })
+        .map(|e| {
+            let installed = mine.contains(&skills::slugify(e["name"].as_str().unwrap_or("")));
+            json!({
+                "id": e["id"], "name": e["name"], "description": e["description"], "source": e["source"], "collection": e["collection"],
+                "featured": e["featured"].as_bool().unwrap_or(false), "license": e["license"], "installed": installed,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "data": data })))
+}
+
+#[derive(Deserialize)]
+pub struct CatalogInstall {
+    id: String,
+}
+
+pub async fn install_catalog_skill(State(st): State<AppState>, u: AuthUser, Json(b): Json<CatalogInstall>) -> ApiResult<(StatusCode, Json<Value>)> {
+    let dir = catalog_dir().ok_or_else(|| bad("this server has no skill catalog"))?;
+    let entry = catalog_index()?.into_iter().find(|e| e["id"].as_str() == Some(b.id.as_str())).ok_or(ApiError::NotFound)?;
+    // The path comes from the server's own index, never from the request.
+    let rel = entry["path"].as_str().ok_or(ApiError::NotFound)?;
+    if rel.split(['/', '\\']).any(|p| p == ".." || p.is_empty()) {
+        return Err(ApiError::NotFound);
+    }
+    let md = std::fs::read_to_string(dir.join(rel).join("SKILL.md")).map_err(|_| ApiError::NotFound)?;
+    let body = SkillBody { skill_md: Some(md), name: entry["name"].as_str().map(str::to_owned), ..Default::default() };
+    create_skill(State(st), u, Json(body)).await
 }

@@ -293,13 +293,18 @@ function mcpSection(isAdmin) {
   async function load() {
     content.replaceChildren(loading());
     try {
-      const result = await request('/v1/mcp/servers');
+      const [result, catalog] = await Promise.all([
+        request('/v1/mcp/servers'),
+        request('/v1/mcp/catalog').catch(() => ({ data: [] })),
+      ]);
       const servers = Array.isArray(result?.servers) ? result.servers : [];
-      if (!servers.length) {
-        content.replaceChildren(h('p', { class: 'muted small', text: 'No MCP servers yet.' }));
-        return;
-      }
-      content.replaceChildren(...servers.map((server) => serverRow(server, isAdmin, load)));
+      const signin = !!result?.signin_available;
+      const names = new Set(servers.map((s) => s.name));
+      const addable = (catalog?.data || []).filter((e) => !names.has(e.id));
+      content.replaceChildren(
+        ...(servers.length ? servers.map((server) => serverRow(server, isAdmin, load, signin)) : [h('p', { class: 'muted small', text: 'No connectors yet.' })]),
+        ...(addable.length ? [h('h3', { class: 'sub', text: 'Add a connector' }), ...addable.map((entry) => catalogRow(entry, signin, load))] : []),
+      );
     } catch (error) {
       content.replaceChildren(errorLine(error));
       toast(error.message || "Can't reach the server");
@@ -309,7 +314,60 @@ function mcpSection(isAdmin) {
   load();
   return node;
 }
-function serverRow(server, isAdmin, reload) {
+/** What a connector needs, in words a person can act on. */
+export function connectorHealth(server, signinAvailable) {
+  if (!server.enabled) return { label: 'Turned off', tone: 'muted', action: null };
+  const err = server.last_error || '';
+  const mine = server.scope === 'mine';
+  const tools = (server.tools || []).length;
+  if (server.account?.connected) return err ? { label: 'Sign in again', tone: 'warn', action: mine ? 'signin' : null } : { label: `Connected · ${tools} tools`, tone: 'ok', action: null };
+  if (!err) return server.checked_at ? { label: `Connected · ${tools} tools`, tone: 'ok', action: null } : { label: 'Checking…', tone: 'muted', action: null };
+  if (err.includes('no secret named')) return { label: 'Needs an API key', tone: 'warn', action: null };
+  if (server.transport === 'http' && mine && !(server.headers || []).length && signinAvailable) return { label: 'Sign in needed', tone: 'warn', action: 'signin' };
+  return { label: "Can't connect", tone: 'error', action: null };
+}
+
+async function startSignIn(id) {
+  // Open the window first so the browser does not block it as a pop-up.
+  const win = window.open('', '_blank');
+  try {
+    const { url } = await request(`/v1/mcp/servers/${encodeURIComponent(id)}/signin`, { method: 'POST' });
+    if (win) { win.opener = null; win.location.href = url; } else window.location.assign(url);
+  } catch (error) {
+    win?.close();
+    toast(error.message || "Can't start sign-in");
+  }
+}
+
+function catalogRow(entry, signin, reload) {
+  const oauth = entry.auth === 'oauth';
+  const key = entry.auth.startsWith('key:') ? entry.auth.slice(4) : null;
+  const button = h('button', { class: 'btn small', type: 'button', text: oauth ? 'Connect' : 'Add', disabled: oauth && !signin });
+  button.addEventListener('click', async () => {
+    if (key) {
+      toast(`Save the API key as a secret for ${new URL(entry.url).host} above, then add ${entry.name} below with the header ${key}: {{secret:NAME}}.`);
+      return;
+    }
+    button.disabled = true;
+    try {
+      const server = await request('/v1/mcp/servers', { method: 'POST', body: { name: entry.id, transport: 'http', url: entry.url } });
+      if (oauth && !server.account?.connected) await startSignIn(server.id);
+      await reload();
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message || "Can't reach the server");
+    }
+  });
+  return h('div', { class: 'device' },
+    h('div', { class: 'device-info' },
+      h('div', { class: 'device-label', text: entry.name }),
+      h('div', { class: 'muted small', text: entry.description }),
+    ),
+    h('div', { class: 'settings-row' }, button),
+  );
+}
+
+function serverRow(server, isAdmin, reload, signin = false) {
   const endpoint = server.transport === 'http' ? (server.url || '') : (server.command || '');
   const transportLabel = server.transport === 'http' ? 'URL' : 'Command';
   const canDelete = isAdmin || server.scope === 'mine';
@@ -346,9 +404,20 @@ function serverRow(server, isAdmin, reload) {
     }
   });
   const tools = Array.isArray(server.tools) ? server.tools : [];
-  const detail = server.last_error
-    ? h('div', { class: 'muted small', text: `Error: ${server.last_error}` })
-    : h('div', { class: 'muted small', text: toolsLine(tools) });
+  const health = connectorHealth(server, signin);
+  const detail = h('div', {},
+    h('span', { class: `chip${health.tone === 'ok' ? '' : ' chip-pending'}`, text: health.label }),
+    server.last_error && canEdit ? h('details', { class: 'muted small' }, h('summary', { text: 'Last error' }), h('code', { text: server.last_error })) : null,
+    !server.last_error && tools.length ? h('div', { class: 'muted small', text: toolsLine(tools) }) : null,
+  );
+  const signInButton = server.scope === 'mine' && server.transport === 'http' && (health.action === 'signin' || server.account)
+    ? h('button', { class: 'btn', type: 'button', text: server.account?.connected ? 'Sign in again' : 'Sign in', onclick: () => startSignIn(server.id) })
+    : null;
+  const signOutButton = server.scope === 'mine' && server.account
+    ? h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: async () => {
+      try { await request(`/v1/mcp/servers/${encodeURIComponent(server.id)}/signin`, { method: 'DELETE' }); await reload(); } catch (error) { toast(error.message || "Can't reach the server"); }
+    } })
+    : null;
   return h('div', { class: 'device' },
     h('div', { class: 'device-info' },
       h('div', { class: 'device-label' },
@@ -362,6 +431,8 @@ function serverRow(server, isAdmin, reload) {
     ),
     h('div', { class: 'settings-row' },
       canEdit ? h('label', { class: 'toggle' }, enabled, 'Enabled') : null,
+      signInButton,
+      signOutButton,
       refresh,
       canDelete ? remove : null,
     ),

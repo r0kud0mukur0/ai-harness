@@ -24,8 +24,8 @@ When `HARNESS_TAILSCALE=1`, other routes must arrive through `tailscale serve`: 
 | POST | `/v1/auth/login` | `{email, password, device_name?}` | `{token, session_id, user}`; 401 bad login, 403 pending approval, 429 throttled |
 | POST | `/v1/auth/register` | `{invite, email, name, password, device_name?}` | 201 `{token, session_id, user}` |
 | POST | `/v1/auth/logout` | | 204 |
-| GET | `/v1/me` | | `{user, session_id}` |
-| DELETE | `/v1/me` | `{password}` | 204; deletes the account and everything it owns |
+| GET | `/v1/me` | | `{user, session_id, has_password}`; `has_password` is false for Google-only accounts |
+| DELETE | `/v1/me` | `{password}` or, without a password, `{confirm_email}` | 204; deletes the account and everything it owns |
 | POST | `/v1/me/password` | `{current, new}` | 204; signs out other devices |
 | GET | `/v1/auth/sessions` | | `{data: [{id,label,created_at,last_seen_at,expires_at}], current}` |
 | DELETE | `/v1/auth/sessions/{id}` | | 204 |
@@ -153,6 +153,21 @@ const [a, b] = await Promise.all([
 await tools.call('artifact_edit', { artifact_id: id, expected_revision: rev, operations: [/* … */] });
 return { a, b };
 ```
+
+### Connector sign-in and the connector catalog
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/mcp/catalog` | Well-known connectors: `{data: [{id, name, url, auth, description}]}`. `auth` is `oauth`, `none` or `key:<header>`. |
+| POST | `/v1/mcp/servers/{id}/signin` | Start account sign-in for one of your own web connectors. Returns `{url}` to open in a browser. |
+| DELETE | `/v1/mcp/servers/{id}/signin` | Sign out: forgets the tokens and the `Authorization` header. |
+| GET | `/v1/mcp/oauth/callback` | Where the service sends the browser back. Needs no Harness session; the single-use `state` (valid 15 minutes) identifies the sign-in. |
+
+Sign-in follows MCP authorization: protected-resource discovery, authorization-server metadata, dynamic client registration and PKCE (S256). The access token is stored as the sealed secret `MCP_<NAME>_TOKEN`, bound to the connector's host, and the connector sends `Authorization: Bearer {{secret:MCP_<NAME>_TOKEN}}`; it is renewed with the refresh token shortly before it expires. `GET /v1/mcp/servers` adds `account` (`{connected, pending, connected_at, expires_at}` or `null`) to each connector and `signin_available` to the response. Requires `HARNESS_SECRETS_KEY_FILE`; the callback address is `HARNESS_PUBLIC_URL` or `https://<HARNESS_LAN_DOMAIN>`.
+
+### Skill library
+
+`GET /v1/skills/catalog?q=` lists ready-made skills from the server's library (`HARNESS_SKILL_CATALOG_DIR`, laid out as `<source>/<collection>/<skill>/SKILL.md` plus `index.json`): `{data: [{id, name, description, source, collection, featured, license, installed}]}`. `POST /v1/skills/catalog` with `{id}` copies that SKILL.md into your own skills (201, same body as `GET /v1/skills/{name}`; 409 if you already have a skill with that name). The copy is yours to edit, pin or roll back.
 
 
 ### MCP tasks, remote skills and human input

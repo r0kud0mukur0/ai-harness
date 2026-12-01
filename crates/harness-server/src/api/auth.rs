@@ -76,8 +76,9 @@ pub async fn logout(State(st): State<AppState>, u: AuthUser) -> ApiResult<Status
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn me(u: AuthUser) -> Json<Value> {
-    Json(json!({ "user": u.user, "session_id": u.session_id }))
+pub async fn me(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Value>> {
+    let has_password = has_password(&st, u.user.id).await?;
+    Ok(Json(json!({ "user": u.user, "session_id": u.session_id, "has_password": has_password })))
 }
 
 pub async fn list_sessions(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Value>> {

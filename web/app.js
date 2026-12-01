@@ -215,7 +215,7 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 function setDocumentTitle(title) {
-  document.title = title ? `${title} · AI Harness` : 'AI Harness';
+  document.title = title ? `${title} · Self-Hosted Harness` : 'Self-Hosted Harness';
 }
 
 function setAuthMode(mode) {

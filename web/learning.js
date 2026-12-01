@@ -158,6 +158,7 @@ export function openLearning({ onChanged, page = false } = {}) {
     ['learned', 'Learned'],
     ['memory', 'Memory'],
     ['skills', 'Skills'],
+    ['library', 'Skill library'],
     ['options', 'Options'],
   ];
   const tabBar = h('div', { class: 'tab-bar', role: 'tablist', 'aria-label': 'Memory and skills sections' });
@@ -201,7 +202,7 @@ export function openLearning({ onChanged, page = false } = {}) {
     }
     panel.setAttribute('aria-labelledby', `learning-tab-${key}`);
     panel.replaceChildren(h('p', { class: 'muted small', role: 'status', text: 'Loading…' }));
-    const loaders = { learned: loadLearned, memory: loadMemory, skills: loadSkills, options: loadOptions };
+    const loaders = { learned: loadLearned, memory: loadMemory, skills: loadSkills, library: loadLibrary, options: loadOptions };
     loaders[key]().catch((error) => {
       panel.replaceChildren(h('p', { class: 'form-error', role: 'alert', text: error.message || "Can't reach the server" }));
     });
@@ -229,10 +230,56 @@ export function openLearning({ onChanged, page = false } = {}) {
 
   async function loadMemory() { panel.replaceChildren(memoryManager()); }
 
+  async function loadLibrary() {
+    const all = (await request('/v1/skills/catalog'))?.data || [];
+    if (!all.length) {
+      panel.replaceChildren(h('p', { class: 'muted small', text: 'This server has no skill library yet. An admin can add one (HARNESS_SKILL_CATALOG_DIR).' }));
+      return;
+    }
+    const search = h('input', { type: 'search', class: 'input', placeholder: `Search ${all.length} skills`, 'aria-label': 'Search the skill library' });
+    const list = h('div', { class: 'library-list' });
+    const render = () => {
+      const rows = filterCatalog(all, search.value);
+      const shown = rows.slice(0, 150);
+      list.replaceChildren(
+        h('p', { class: 'muted tiny', role: 'status', text: search.value.trim() ? `${rows.length} found${rows.length > 150 ? ', showing 150' : ''}` : 'Popular skills. Search to see all of them.' }),
+        ...shown.map(libraryRow),
+      );
+    };
+    function libraryRow(s) {
+      const add = h('button', { class: 'btn small', type: 'button', text: s.installed ? 'Added' : 'Add', disabled: s.installed });
+      const edit = h('button', { class: 'btn small', type: 'button', text: s.installed ? 'Open' : 'Add and edit' });
+      const install = async (open) => {
+        if (!s.installed) {
+          add.disabled = true; edit.disabled = true;
+          try {
+            await request('/v1/skills/catalog', { method: 'POST', body: { id: s.id } });
+            s.installed = true;
+          } catch (error) {
+            toast(error.message || "Can't add that skill"); add.disabled = false; edit.disabled = false; return;
+          }
+          add.textContent = 'Added'; edit.textContent = 'Open'; edit.disabled = false;
+        }
+        if (open) skillDetail(s.name);
+      };
+      add.addEventListener('click', () => install(false));
+      edit.addEventListener('click', () => install(true));
+      return h('div', { class: 'skill-row' },
+        h('div', { class: 'skill-name', text: s.name }),
+        h('div', { class: 'skill-desc', text: s.description || '' }),
+        h('div', { class: 'muted tiny', text: [s.featured ? 'Popular' : null, s.collection, s.source].filter(Boolean).join(' · ') }),
+        h('div', { class: 'row-actions' }, add, edit),
+      );
+    }
+    search.addEventListener('input', render);
+    panel.replaceChildren(search, list);
+    render();
+  }
+
   async function loadSkills() {
     const [active, all] = await Promise.all([
-      request('/v1/skills'),
-      request('/v1/skills', { query: { archived: true } }),
+      request('/v1/skills', { query: { summary: true } }),
+      request('/v1/skills', { query: { archived: true, summary: true } }),
     ]);
     const live = active?.data || [];
     const archived = (all?.data || []).filter((s) => s.state === 'archived');
@@ -449,4 +496,11 @@ function curatorSummary(r) {
   if (stale) parts.push(`${stale} skill${stale === 1 ? '' : 's'} marked stale`);
   if (archived) parts.push(`${archived} archived`);
   return parts.length ? ` · ${parts.join(', ')}` : ' · nothing to change';
+}
+
+/** Search the skill library: popular first, then by name. */
+export function filterCatalog(all, query) {
+  const q = (query || '').trim().toLowerCase();
+  const hits = q ? all.filter((s) => s.name.toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q)) : all.filter((s) => s.featured);
+  return hits.slice().sort((a, b) => (b.featured - a.featured) || a.name.localeCompare(b.name));
 }

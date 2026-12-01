@@ -793,6 +793,7 @@ async fn connect_http<H: ClientHandler>(
     }
     let client = b.build()?;
 
+    crate::mcp_oauth::ensure_fresh(st, s).await;
     let mut headers = HashMap::new();
     if let Some(obj) = s.headers.as_object().filter(|o| !o.is_empty()) {
         let secrets = match (creator, &st.sbx.sealer) {

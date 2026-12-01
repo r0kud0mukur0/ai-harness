@@ -241,7 +241,92 @@ pub async fn list_mcp(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json
     let rows: Vec<ServerRow> =
         sqlx::query_as(&format!("SELECT {SERVER_COLS} FROM mcp_servers ORDER BY owner_id NULLS FIRST, name")).fetch_all(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(json!({ "servers": rows.iter().map(|row| row.view(u.user.id, u.user.is_admin())).collect::<Vec<_>>() })))
+    let accounts = crate::mcp_oauth::status(&st, u.user.id).await?;
+    let servers: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut v = row.view(u.user.id, u.user.is_admin());
+            v["account"] = accounts.get(&row.id).cloned().unwrap_or(Value::Null);
+            v
+        })
+        .collect();
+    Ok(Json(json!({ "servers": servers, "signin_available": crate::mcp_oauth::redirect_uri().is_some() && st.sbx.sealer.is_some() })))
+}
+
+/// Connectors people commonly add, with how each one signs in.
+pub async fn mcp_catalog(_u: AuthUser) -> Json<Value> {
+    Json(json!({ "data": crate::mcp_oauth::catalog() }))
+}
+
+/// Start account sign-in for one of your connectors. Returns the page to open.
+#[derive(Deserialize)]
+pub struct SigninQuery {
+    #[serde(default)]
+    client: Option<String>,
+}
+
+pub async fn start_mcp_signin(
+    State(st): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(q): axum::extract::Query<SigninQuery>,
+) -> ApiResult<Json<Value>> {
+    let s = load_server(&st, &u, id, true).await?;
+    if s.owner_id != Some(u.user.id) {
+        return Err(ApiError::BadRequest("only your own connectors can be signed in to; add your own copy".into()));
+    }
+    let url = crate::mcp_oauth::start(&st, &u.user, &s, q.client.as_deref() == Some("app")).await.map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({ "url": url })))
+}
+
+pub async fn delete_mcp_signin(State(st): State<AppState>, u: AuthUser, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    let s = load_server(&st, &u, id, true).await?;
+    if s.owner_id != Some(u.user.id) || !crate::mcp_oauth::sign_out(&st, u.user.id, &s).await.map_err(ApiError::Internal)? {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct OauthCallback {
+    state: Option<String>,
+    code: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
+}
+
+/// The provider sends the browser here. No Harness session is needed: the
+/// single-use state value identifies the sign-in.
+pub async fn mcp_oauth_callback(State(st): State<AppState>, axum::extract::Query(q): axum::extract::Query<OauthCallback>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let mut connected = None;
+    let (title, body) = match (q.state.as_deref(), q.code.as_deref(), q.error.as_deref()) {
+        (_, _, Some(e)) => ("Sign-in cancelled".to_string(), q.error_description.clone().unwrap_or_else(|| e.to_string())),
+        (Some(state), Some(code), None) => match crate::mcp_oauth::finish(&st, state, code).await {
+            Ok(name) => {
+                connected = Some(name.clone());
+                (format!("Connected {name}"), "You can close this page and go back to Harness.".to_string())
+            }
+            Err(e) => ("Sign-in failed".to_string(), format!("{e:#}")),
+        },
+        _ => ("Sign-in failed".to_string(), "The link is missing its sign-in code.".to_string()),
+    };
+    if q.state.as_deref().is_some_and(|s| s.ends_with(crate::mcp_oauth::APP_SUFFIX)) {
+        // Hand back to the app's sign-in sheet, which closes on this address.
+        let mut back = url::Url::parse("harness://connector").expect("static URL");
+        match &connected {
+            Some(name) => back.query_pairs_mut().append_pair("connected", name),
+            None => back.query_pairs_mut().append_pair("error", &body),
+        };
+        return axum::response::Redirect::to(back.as_str()).into_response();
+    }
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    axum::response::Html(format!(
+        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{t}</title>         <body style=\"font:17px -apple-system,system-ui,sans-serif;background:#013e37;color:#ffefb3;display:grid;place-items:center;min-height:90vh;margin:0;text-align:center;padding:24px\">         <div><h1 style=\"font-size:24px\">{t}</h1><p style=\"color:#e8dfc4\">{b}</p></div>",
+        t = esc(&title),
+        b = esc(&body)
+    ))
+    .into_response()
 }
 
 #[derive(Deserialize)]

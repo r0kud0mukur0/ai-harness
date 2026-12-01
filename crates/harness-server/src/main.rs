@@ -25,6 +25,7 @@ mod project_scan;
 mod provider_auth;
 mod egress;
 mod mcp;
+mod mcp_oauth;
 mod integration_scopes;
 mod sandbox_cfg;
 #[cfg(test)]
